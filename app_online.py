@@ -3111,6 +3111,77 @@ def clivet_sync_admin_page():
             st.code(str(status.get('message')),language='text')
     st.caption('Login e OTP devono essere inseriti esclusivamente nel browser locale Clivet.')
 
+def ensure_booking_persistence_tables():
+    def operation(connection):
+        with connection.session as session:
+            session.execute(text("""CREATE TABLE IF NOT EXISTS availability_booking_drafts(
+                customer_code TEXT PRIMARY KEY,
+                cart_json TEXT NOT NULL DEFAULT '{}',
+                notes TEXT NOT NULL DEFAULT '',
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
+            session.execute(text("""CREATE TABLE IF NOT EXISTS availability_booking_requests(
+                id BIGSERIAL PRIMARY KEY,
+                customer_code TEXT NOT NULL,
+                items_json TEXT NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                expires_at TIMESTAMP NOT NULL,
+                email_result TEXT NOT NULL DEFAULT '')"""))
+            session.commit()
+    return run_db_with_retry(operation)
+
+def booking_customer_code(user):
+    return str(user.get('customer_code') or user.get('code') or user.get('username') or '').strip().upper()
+
+def load_booking_draft(customer_code):
+    ensure_booking_persistence_tables()
+    def operation(connection):
+        with connection.session as session:
+            row=session.execute(text("SELECT cart_json,notes FROM availability_booking_drafts WHERE customer_code=:code"),{'code':customer_code}).mappings().first()
+            if not row:return {},''
+            try:cart=json.loads(row['cart_json'] or '{}')
+            except Exception:cart={}
+            return cart,str(row['notes'] or '')
+    return run_db_with_retry(operation)
+
+def save_booking_draft(customer_code,cart,notes):
+    ensure_booking_persistence_tables()
+    payload=json.dumps(cart,ensure_ascii=False)
+    def operation(connection):
+        with connection.session as session:
+            session.execute(text("""INSERT INTO availability_booking_drafts(customer_code,cart_json,notes,updated_at)
+                VALUES(:code,:cart,:notes,CURRENT_TIMESTAMP)
+                ON CONFLICT(customer_code) DO UPDATE SET cart_json=EXCLUDED.cart_json,notes=EXCLUDED.notes,updated_at=CURRENT_TIMESTAMP"""),{'code':customer_code,'cart':payload,'notes':notes or ''})
+            session.commit()
+    return run_db_with_retry(operation)
+
+def save_booking_request(customer_code,items,notes,email_result):
+    ensure_booking_persistence_tables()
+    def operation(connection):
+        with connection.session as session:
+            session.execute(text("""INSERT INTO availability_booking_requests(customer_code,items_json,notes,created_at,expires_at,email_result)
+                VALUES(:code,:items,:notes,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + INTERVAL '72 hours',:email_result)"""),{
+                'code':customer_code,'items':json.dumps(items,ensure_ascii=False),'notes':notes or '','email_result':str(email_result or '')})
+            session.execute(text("DELETE FROM availability_booking_drafts WHERE customer_code=:code"),{'code':customer_code})
+            session.commit()
+    return run_db_with_retry(operation)
+
+def load_active_booking_requests(customer_code):
+    ensure_booking_persistence_tables()
+    def operation(connection):
+        with connection.session as session:
+            rows=session.execute(text("""SELECT id,items_json,notes,created_at,expires_at
+                FROM availability_booking_requests
+                WHERE customer_code=:code AND expires_at>CURRENT_TIMESTAMP
+                ORDER BY created_at DESC"""),{'code':customer_code}).mappings().all()
+            out=[]
+            for row in rows:
+                try:items=json.loads(row['items_json'] or '[]')
+                except Exception:items=[]
+                out.append({'id':row['id'],'items':items,'notes':row['notes'],'created_at':row['created_at'],'expires_at':row['expires_at']})
+            return out
+    return run_db_with_retry(operation)
+
 def send_booking_cart_email(user,items,notes):
     settings=st.secrets.get("resend",{})
     api_key=str(settings.get("api_key","")).strip()
@@ -3142,9 +3213,14 @@ def availability_page(user):
     records,updated_at=load_availability_data()
     if not records:st.info('Disponibilità non ancora aggiornate.');return
     st.caption(f'Dati aggiornati: {updated_at}')
-    cart_key='availability_booking_cart'
-    if cart_key not in st.session_state:st.session_state[cart_key]={}
-    tab_search,tab_cart=st.tabs(['Cerca prodotto',f"Carrello prenotazioni ({len(st.session_state[cart_key])})"])
+    customer_code=booking_customer_code(user)
+    cart_key=f'availability_booking_cart_{customer_code}'
+    notes_key=f'booking_cart_notes_{customer_code}'
+    if cart_key not in st.session_state:
+        saved_cart,saved_notes=load_booking_draft(customer_code)
+        st.session_state[cart_key]=saved_cart
+        st.session_state[notes_key]=saved_notes
+    tab_search,tab_cart,tab_requests=st.tabs(['Cerca prodotto',f"Carrello prenotazioni ({len(st.session_state[cart_key])})",'Richieste attive 72 ore'])
     with tab_search:
         search=st.text_input('Codice prodotto o modello',placeholder='Esempio: 87512510 oppure TC3-7')
         if not search.strip():
@@ -3200,26 +3276,47 @@ def availability_page(user):
                         new_qty=min(booking_qty,int(existing.get('quantita',0))+int(qty))
                         note='Data disponibilità precedente a oggi: da verificare' if is_past else ('Disponibilità futura: da confermare' if booking_date!=today else '')
                         st.session_state[cart_key][code]={'codice':code,'modello':model,'quantita':new_qty,'disponibile_oggi':booking_qty,'data':booking_date,'nota':note}
-                        st.success('Prodotto aggiunto al carrello.')
+                        save_booking_draft(customer_code,st.session_state[cart_key],st.session_state.get(notes_key,''))
+                        st.success('Prodotto aggiunto al carrello e salvato.')
     with tab_cart:
         cart=st.session_state[cart_key]
         if not cart:st.info('Il carrello prenotazioni è vuoto.')
         else:
             st.subheader('Materiale da richiedere')
+            changed=False
             for code,item in list(cart.items()):
                 c1,c2,c3=st.columns([5,2,1]);note_text=f" · {item.get('nota')}" if item.get('nota') else ''
                 c1.write(f"**{code} · {item['modello']}** | Disponibilità: {item['disponibile_oggi']} al {item['data']}{note_text}")
-                item['quantita']=c2.number_input('Quantità',min_value=1,max_value=int(item['disponibile_oggi']),value=int(item['quantita']),step=1,key=f"cart_edit_{code}",label_visibility='collapsed')
-                if c3.button('Elimina',key=f"cart_delete_{code}"):del cart[code];st.rerun()
+                new_qty=c2.number_input('Quantità',min_value=1,max_value=int(item['disponibile_oggi']),value=int(item['quantita']),step=1,key=f"cart_edit_{customer_code}_{code}",label_visibility='collapsed')
+                if int(new_qty)!=int(item['quantita']):item['quantita']=int(new_qty);changed=True
+                if c3.button('Elimina',key=f"cart_delete_{customer_code}_{code}"):
+                    del cart[code];save_booking_draft(customer_code,cart,st.session_state.get(notes_key,''));st.rerun()
             st.metric('Totale pezzi richiesti',sum(int(x['quantita']) for x in cart.values()))
-            notes=st.text_area('Note generali per la richiesta',key='booking_cart_notes')
-            confirm=st.checkbox('Confermo di voler inviare la richiesta di prenotazione',key='booking_cart_confirm')
-            if st.button('Invia richiesta riepilogativa',type='primary',use_container_width=True,disabled=not confirm):
+            notes=st.text_area('Note generali per la richiesta',key=notes_key)
+            if changed or notes!=st.session_state.get(f'{notes_key}_saved',''):
+                save_booking_draft(customer_code,cart,notes)
+                st.session_state[f'{notes_key}_saved']=notes
+            confirm=st.checkbox('Confermo di voler inviare la richiesta di prenotazione',key=f'booking_cart_confirm_{customer_code}')
+            if st.button('Invia richiesta riepilogativa',type='primary',use_container_width=True,disabled=not confirm,key=f'booking_send_{customer_code}'):
                 automatic_notes='; '.join(f"{x['codice']}: {x.get('nota')}" for x in cart.values() if x.get('nota'))
                 final_notes=' | '.join(x for x in [notes.strip(),automatic_notes] if x)
-                sent,result=send_booking_cart_email(user,list(cart.values()),final_notes)
-                if sent:st.success('Richiesta inviata a MD Rappresentanze.');st.session_state[cart_key]={};st.session_state['booking_cart_notes']='';st.rerun()
-                else:st.error(f'Richiesta non inviata: {result}')
+                items=list(cart.values())
+                sent,result=send_booking_cart_email(user,items,final_notes)
+                if sent:
+                    save_booking_request(customer_code,items,final_notes,result)
+                    st.session_state[cart_key]={};st.session_state[notes_key]='';st.session_state[f'{notes_key}_saved']=''
+                    st.success('Richiesta inviata e memorizzata per 72 ore.');st.rerun()
+                else:
+                    save_booking_draft(customer_code,cart,notes)
+                    st.error(f'Richiesta non inviata: {result}. Carrello e note restano salvati.')
+    with tab_requests:
+        active_requests=load_active_booking_requests(customer_code)
+        if not active_requests:st.info('Nessuna richiesta attiva nelle ultime 72 ore.')
+        for request in active_requests:
+            st.markdown(f"**Richiesta n. {request['id']}** · inviata {request['created_at']} · scade {request['expires_at']}")
+            rows=[{'Codice':x.get('codice',''),'Modello':x.get('modello',''),'Quantità':x.get('quantita',0),'Data disponibilità':x.get('data','')} for x in request['items']]
+            if rows:st.dataframe(light_table(pd.DataFrame(rows)),use_container_width=True,hide_index=True)
+            if request.get('notes'):st.caption(f"Note: {request['notes']}")
 
 def commercial_agreements_hub(user):
     st.title("Accordi commerciali")
