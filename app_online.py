@@ -3005,7 +3005,7 @@ def enrich_order_rows(pdf_bytes,catalog,customer_code=''):
         if present:
             qty=_order_qty_near_code(text_value,code)
             desc=item.get('model') or item.get('description') or ''
-            found[code]={'Codice prodotto':code,'Descrizione':desc,'Quantità':qty,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'OK','Riga originale':_order_source_excerpt(text_value,code)}
+            pos=min([p for p in [upper.find(code+code),upper.find(code)] if p>=0] or [10**9]); found[code]={'Codice prodotto':code,'Descrizione':desc,'Quantità':qty,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'OK','Riga originale':_order_source_excerpt(text_value,code),'_pos':pos}
     # I codici numerici non presenti nei listini caricati vengono ignorati: possono essere P.IVA, telefoni o codici interni cliente.
     # Per modelli senza codice numerico prova il confronto normalizzato con i modelli del listino.
     normalized_text=_normalize_search(upper)
@@ -3013,7 +3013,7 @@ def enrich_order_rows(pdf_bytes,catalog,customer_code=''):
         if code in found:continue
         model=str(item.get('model') or '').strip(); key=_normalize_search(model)
         if len(key)>=7 and key in normalized_text:
-            found[code]={'Codice prodotto':code,'Descrizione':model or item.get('description') or '','Quantità':1,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'DA VERIFICARE','Riga originale':model}
+            pos=normalized_text.find(key); found[code]={'Codice prodotto':code,'Descrizione':model or item.get('description') or '','Quantità':1,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'DA VERIFICARE','Riga originale':model,'_pos':pos if pos>=0 else 10**9}
     if not found:
         return [{'Codice prodotto':'','Descrizione':'Nessun codice riconosciuto nei listini caricati','Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':''}],None
     return list(found.values()),None
@@ -3031,12 +3031,13 @@ def admin_orders_control_page():
     detected,error=enrich_order_rows(bytes(selected['content']),catalog,selected['customer_code'])
     if error:st.warning(error)
     if not detected:detected=[{'Codice prodotto':'','Descrizione':'','Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':''}]
+    for n,row in enumerate(detected,1): row['Riga ordine']=n
     left,right=st.columns([1.08,0.92],gap='large')
     with left:
         st.subheader('Decodifica e correzione')
         st.caption('Vengono proposti esclusivamente codici presenti nei listini caricati. P.IVA, telefoni e codici interni cliente vengono ignorati.')
         edited=st.data_editor(pd.DataFrame(detected),num_rows='dynamic',use_container_width=True,key=f"unified_editor_{selected['id']}",
-            column_config={'Codice prodotto':st.column_config.TextColumn('Codice prodotto'),'Descrizione':st.column_config.TextColumn('Descrizione'),'Quantità':st.column_config.NumberColumn('Quantità',min_value=1,step=1,required=True),'Prezzo listino':st.column_config.NumberColumn('Prezzo listino',min_value=0.0,step=1.0,format='€ %.2f'),'Esito':st.column_config.SelectboxColumn('Esito',options=['OK','DA VERIFICARE']),'Riga originale':st.column_config.TextColumn('Riga originale')})
+            column_config={'Riga ordine':st.column_config.NumberColumn('Riga',disabled=True),'Codice prodotto':st.column_config.TextColumn('Codice prodotto'),'Descrizione':st.column_config.TextColumn('Descrizione'),'Quantità':st.column_config.NumberColumn('Quantità',min_value=1,step=1,required=True),'Prezzo listino':st.column_config.NumberColumn('Prezzo listino',min_value=0.0,step=1.0,format='€ %.2f'),'Esito':st.column_config.SelectboxColumn('Esito',options=['OK','DA VERIFICARE']),'Riga originale':st.column_config.TextColumn('Riga originale')})
         records=[]
         for row in edited.to_dict('records'):
             code=str(row.get('Codice prodotto','')).strip();desc=str(row.get('Descrizione','')).strip()
