@@ -3603,16 +3603,14 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     top=Table([[clivet_logo,mbt_logo]],colWidths=[92*mm,92*mm])
     top.setStyle(TableStyle([('ALIGN',(0,0),(0,0),'LEFT'),('ALIGN',(1,0),(1,0),'RIGHT'),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(top)
     story.append(Spacer(1,5*mm))
-    hero_path=app_asset(OFFER_HERO_FILE)
-    if os.path.exists(hero_path):
-        hero=Image(hero_path,width=186*mm,height=82*mm)
-    else:
-        hero=Table([[Paragraph('<b>IMMAGINE DI COPERTINA NON DISPONIBILE</b>',styles['Heading2'])]],colWidths=[186*mm],rowHeights=[82*mm],style=[('BACKGROUND',(0,0),(-1,-1),colors.HexColor('#eaf6fb')),('ALIGN',(0,0),(-1,-1),'CENTER'),('VALIGN',(0,0),(-1,-1),'MIDDLE')])
+    hero_candidates=[app_asset(OFFER_HERO_FILE),app_asset('a_wide_cinematic_architectural_exterior_b61f5126b5.png')]
+    hero_path=next((p for p in hero_candidates if os.path.exists(p)),None)
+    hero=Image(hero_path,width=186*mm,height=82*mm) if hero_path else Spacer(1,82*mm)
     story.append(hero); story.append(Spacer(1,7*mm)); brand_row=Table([[brand]],colWidths=[184*mm]); brand_row.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'LEFT'),('LEFTPADDING',(0,0),(-1,-1),4),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(brand_row); story.append(Spacer(1,8*mm))
     agency='MD RAPPRESENTANZE SAS DI MAURIZIO D’ALESSANDRO<br/>Via Augusto Mammucari, 25 - 00155 ROMA<br/>Tel. 3348279671'
     safe_customer=str(customer_name or 'Cliente non indicato').replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
-    safe_address=str(customer_address or 'Indirizzo non indicato').replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
-    client_block=f'<font color="#0084bb"><b>Dati cliente</b></font><br/><br/><b>{safe_customer}</b><br/>{safe_address}'
+    safe_address=str(customer_address or 'Riferimenti cliente non indicati').replace('&','&amp;').replace('<','&lt;').replace('>','&gt;').replace('\n','<br/>')
+    client_block=f'<font color="#0084bb" size="11"><b>Dati cliente</b></font><br/><br/><b>{safe_customer}</b><br/>{safe_address}'
     info=Table([[Paragraph('<font color="#0084bb"><b>Riferimento Agenzia</b></font><br/><br/>'+agency,styles['BodyText']),Paragraph(client_block,styles['BodyText'])]],colWidths=[92*mm,92*mm])
     info.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),4),('RIGHTPADDING',(0,0),(-1,-1),4)])); story.append(info); story.append(Spacer(1,8*mm))
     story.append(Paragraph('<font color="#0084bb"><b>Riferimento Offerta</b></font>',styles['Heading3']))
@@ -3691,6 +3689,17 @@ def offers_page(user,client_admin=False):
             with db_connection().session as session: session.execute(text("UPDATE saved_offers SET status='Convertita in ordine',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{'id':oid}); session.commit()
             st.session_state['offer_order_rows']=payload.get('rows',[]); st.session_state['sidebar_selected_page']='Invia Ordine'; st.rerun()
 
+def offer_customer_identity(user):
+    code=str(user.get("customer_code","") or "").strip().upper()
+    username=str(user.get("username","") or "").strip().lower()
+    if not code:
+        for c,info in CLIENTS.items():
+            base=str(info.get("username","")).strip().lower()
+            if username in {base,f"user_{base}"}:
+                code=c; break
+    name=CLIENTS.get(code,{}).get("name","").strip()
+    return code,name
+
 def user_offer_page(user):
     if user.get("role")!="availability_only":
         st.error("Sezione disponibile soltanto negli accessi USER."); st.stop()
@@ -3698,12 +3707,11 @@ def user_offer_page(user):
     st.caption("Seleziona i prodotti, applica gli sconti e genera il PDF con i soli prezzi netti.")
     try: df=parse_offer_price_list(current_price_list_bytes())
     except Exception as exc: st.error(f"Listino prodotti non disponibile: {exc}"); st.stop()
-    customer_code=str(user.get("customer_code","")).strip().upper()
-    default_customer=CLIENTS.get(customer_code,{}).get("name",customer_code)
+    customer_code,default_customer=offer_customer_identity(user)
     st.session_state.setdefault("offer_cart",[])
-    c1,c2=st.columns(2)
-    customer_name=c1.text_input("Cliente",value=default_customer,key="offer_customer")
-    customer_address=c2.text_input("Indirizzo / località",key="offer_address")
+    editing=st.session_state.get("editing_offer_data") or {}
+    customer_name=st.text_input("Cliente / destinatario offerta",value=editing.get("customer_name") or default_customer,key="offer_customer")
+    customer_address=st.text_area("Riferimenti cliente / indirizzo",value=editing.get("customer_address") or "",placeholder="Indirizzo, CAP, città, referente, telefono o e-mail",key="offer_address",height=90)
     reference=st.text_input("Riferimento offerta",value=f"OFF-{datetime.now().strftime('%Y%m%d-%H%M')}",key="offer_reference")
     query=st.text_input("Cerca prodotto per codice o descrizione",key="offer_search")
     filtered=df
