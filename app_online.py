@@ -3490,6 +3490,7 @@ def save_catalog_asset(asset_key, filename, content):
             {"k":asset_key,"f":filename,"c":content})
         session.commit()
 
+@st.cache_data(show_spinner=False, ttl=3600)
 def load_catalog_asset(asset_key):
     ensure_catalog_assets_table()
     with db_connection().session as session:
@@ -3535,66 +3536,42 @@ def user_catalogs_page(user):
     if user.get("role")!="availability_only":
         st.error("Sezione disponibile soltanto negli accessi USER."); st.stop()
     st.title("Listini Clivet")
-    st.caption("Consulta i listini direttamente nella dashboard oppure scarica il PDF completo.")
-    for key,label in [("home_pdf","Listino HOME"),("split_pdf","Listino SPLIT")]:
-        asset=load_catalog_asset(key)
-        with st.container(border=True):
-            st.subheader(label)
-            if not asset:
-                st.warning("Listino non ancora pubblicato dall'amministratore.")
-                continue
-            data=bytes(asset["content"])
-            st.caption(f"Versione: {asset['filename']} - aggiornato {asset['updated_at']}")
-            if st.button(f"Consulta {label}",key=f"open_catalog_{key}"):
-                st.session_state[f"catalog_open_{key}"]=not st.session_state.get(f"catalog_open_{key}",False)
-            if st.session_state.get(f"catalog_open_{key}",False):
-                try:
-                    import fitz
-                    doc=fitz.open(stream=data,filetype="pdf")
-                    max_page=max(1,len(doc))
-                    page_key=f"catalog_page_{key}"
-                    st.session_state.setdefault(page_key,1)
-                    search_term=st.text_input("Ricerca nel listino",placeholder="Codice prodotto, modello o descrizione",key=f"search_catalog_{key}")
-                    matches=[]
-                    if search_term.strip():
-                        term=search_term.strip().casefold()
-                        for pno in range(max_page):
-                            page_text=(doc.load_page(pno).get_text("text") or "").casefold()
-                            if term in page_text: matches.append(pno+1)
-                        if matches:
-                            st.success(f"Trovato in {len(matches)} pagina/e: " + ", ".join(map(str,matches[:30])) + ("..." if len(matches)>30 else ""))
-                            hit=st.selectbox("Vai a una pagina trovata",matches,key=f"hit_{key}")
-                            # Il risultato selezionato diventa direttamente la pagina visualizzata.
-                            st.session_state[page_key]=int(hit)
-                        else:
-                            st.info("Nessuna corrispondenza trovata nel testo del PDF.")
-                    page_no=st.selectbox("Pagina da consultare",list(range(1,max_page+1)),index=max(0,min(max_page-1,int(st.session_state[page_key])-1)),key=f"page_select_{key}")
-                    if not matches:
-                        st.session_state[page_key]=int(page_no)
-                    else:
-                        # Se l'utente cambia manualmente pagina dopo una ricerca, rispetta la nuova scelta.
-                        if int(page_no)!=int(st.session_state[page_key]) and int(page_no) not in matches:
-                            st.session_state[page_key]=int(page_no)
-                    mode=st.radio("Modalità consultazione",["Pagina singola","Scorrimento dalla pagina selezionata"],horizontal=True,key=f"view_mode_{key}")
-                    start_page=int(st.session_state[page_key])
-                    if mode=="Pagina singola":
-                        page=doc.load_page(start_page-1)
-                        pix=page.get_pixmap(matrix=fitz.Matrix(1.45,1.45),alpha=False)
-                        st.image(pix.tobytes("png"),caption=f"{label} - pagina {start_page} di {max_page}",use_container_width=True)
-                    else:
-                        pages_to_show=min(8,max_page-start_page+1)
-                        st.caption(f"Scorrimento a partire da pagina {start_page}. Visualizzo {pages_to_show} pagine alla volta.")
-                        for pno in range(start_page-1,start_page-1+pages_to_show):
-                            page=doc.load_page(pno)
-                            pix=page.get_pixmap(matrix=fitz.Matrix(1.25,1.25),alpha=False)
-                            st.image(pix.tobytes("png"),caption=f"{label} - pagina {pno+1} di {max_page}",use_container_width=True)
-                        if start_page+pages_to_show<=max_page and st.button("Carica le 8 pagine successive",key=f"more_{key}"):
-                            st.session_state[page_key]=min(max_page,start_page+pages_to_show)
-                            st.rerun()
-                    doc.close()
-                except Exception as exc:
-                    st.warning(f"Anteprima non disponibile: {exc}")
-            st.download_button(f"Scarica {label}",data=data,file_name=asset["filename"],mime="application/pdf",key=f"download_{key}")
+    st.caption("Per ridurre il traffico dati viene caricato un solo listino alla volta.")
+    choice=st.radio("Scegli il listino",["HOME","SPLIT"],horizontal=True,key="catalog_choice")
+    key,label=("home_pdf","Listino HOME") if choice=="HOME" else ("split_pdf","Listino SPLIT")
+    if not st.button(f"Carica {label}",key=f"load_catalog_{key}",type="primary") and not st.session_state.get(f"loaded_{key}",False):
+        st.info(f"Premi Carica {label} per consultarlo."); return
+    st.session_state[f"loaded_{key}"]=True
+    other="split_pdf" if key=="home_pdf" else "home_pdf"
+    st.session_state[f"loaded_{other}"]=False
+    asset=load_catalog_asset(key)
+    if not asset:
+        st.warning("Listino non ancora pubblicato dall'amministratore."); return
+    data=bytes(asset["content"])
+    st.caption(f"Versione: {asset['filename']} - aggiornato {asset['updated_at']}")
+    try:
+        import fitz
+        doc=fitz.open(stream=data,filetype="pdf")
+        max_page=max(1,len(doc)); page_key=f"catalog_page_{key}"; st.session_state.setdefault(page_key,1)
+        term=st.text_input("Ricerca nel listino",placeholder="Codice prodotto, modello o descrizione",key=f"search_catalog_{key}").strip()
+        matches=[]
+        if term:
+            target=term.casefold()
+            for pno in range(max_page):
+                if target in (doc.load_page(pno).get_text("text") or "").casefold(): matches.append(pno+1)
+            if matches:
+                selected=st.selectbox("Pagina trovata",matches,key=f"hit_{key}"); st.session_state[page_key]=int(selected)
+            else: st.info("Nessuna corrispondenza trovata.")
+        page_no=st.selectbox("Pagina da consultare",list(range(1,max_page+1)),index=max(0,min(max_page-1,st.session_state[page_key]-1)),key=f"page_select_{key}")
+        if not matches: st.session_state[page_key]=int(page_no)
+        mode=st.radio("Modalità consultazione",["Pagina singola","Scorrimento dalla pagina selezionata"],horizontal=True,key=f"view_mode_{key}")
+        start_page=int(st.session_state[page_key]); count=1 if mode=="Pagina singola" else min(6,max_page-start_page+1)
+        for pno in range(start_page-1,start_page-1+count):
+            pix=doc.load_page(pno).get_pixmap(matrix=fitz.Matrix(1.2 if count>1 else 1.45,1.2 if count>1 else 1.45),alpha=False)
+            st.image(pix.tobytes("png"),caption=f"{label} - pagina {pno+1} di {max_page}",use_container_width=True)
+        doc.close()
+    except Exception as exc: st.warning(f"Anteprima non disponibile: {exc}")
+    st.download_button(f"Scarica {label}",data=data,file_name=asset["filename"],mime="application/pdf",key=f"download_{key}")
 
 def euro(value):
     return f"€ {value:,.2f}".replace(",","X").replace(".",",").replace("X",".")
