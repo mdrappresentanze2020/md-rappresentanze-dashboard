@@ -3578,6 +3578,10 @@ def euro(value):
 
 OFFER_HERO_FILE="offerta_copertina.png"
 
+def app_asset(filename):
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)),filename)
+
+
 def build_offer_pdf(customer_name, customer_address, reference, notes, rows, discount1, discount2, transport, mif):
     try:
         from reportlab.lib import colors
@@ -3591,24 +3595,31 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     doc=SimpleDocTemplate(buf,pagesize=A4,rightMargin=12*mm,leftMargin=12*mm,topMargin=10*mm,bottomMargin=12*mm)
     story=[]
     # COVER
-    logo='logo_md.png'
+    logo=app_asset('logo_md.png')
     brand=Image(logo,width=58*mm,height=22*mm,kind='proportional') if os.path.exists(logo) else Paragraph('<b>MD Rappresentanze</b>',styles['Heading2'])
-    story.append(Table([[Paragraph('<b><font color="#0084bb" size="21">CLIVET</font></b>',styles['Normal']),Paragraph('<b><font size="18">EMBD</font> Climate</b>',ParagraphStyle('topr',parent=styles['Normal'],alignment=TA_RIGHT))]],colWidths=[90*mm,90*mm]))
+    clivet_path=app_asset('logo_clivet_bianco.png'); mbt_path=app_asset('logo_mbt_climate.png')
+    clivet_logo=Image(clivet_path,width=48*mm,height=12*mm,kind='proportional') if os.path.exists(clivet_path) else Paragraph('<b>CLIVET</b>',styles['Heading2'])
+    mbt_logo=Image(mbt_path,width=48*mm,height=10*mm,kind='proportional') if os.path.exists(mbt_path) else Paragraph('<b>MBT Climate</b>',styles['Heading2'])
+    top=Table([[clivet_logo,mbt_logo]],colWidths=[92*mm,92*mm])
+    top.setStyle(TableStyle([('ALIGN',(0,0),(0,0),'LEFT'),('ALIGN',(1,0),(1,0),'RIGHT'),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(top)
     story.append(Spacer(1,5*mm))
-    hero_path=OFFER_HERO_FILE
+    hero_path=app_asset(OFFER_HERO_FILE)
     if os.path.exists(hero_path):
         hero=Image(hero_path,width=186*mm,height=82*mm)
     else:
         hero=Table([[Paragraph('<b>IMMAGINE DI COPERTINA NON DISPONIBILE</b>',styles['Heading2'])]],colWidths=[186*mm],rowHeights=[82*mm],style=[('BACKGROUND',(0,0),(-1,-1),colors.HexColor('#eaf6fb')),('ALIGN',(0,0),(-1,-1),'CENTER'),('VALIGN',(0,0),(-1,-1),'MIDDLE')])
-    story.append(hero); story.append(Spacer(1,7*mm)); story.append(brand); story.append(Spacer(1,8*mm))
+    story.append(hero); story.append(Spacer(1,7*mm)); brand_row=Table([[brand]],colWidths=[184*mm]); brand_row.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'LEFT'),('LEFTPADDING',(0,0),(-1,-1),4),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(brand_row); story.append(Spacer(1,8*mm))
     agency='MD RAPPRESENTANZE SAS DI MAURIZIO D’ALESSANDRO<br/>Via Augusto Mammucari, 25 - 00155 ROMA<br/>Tel. 3348279671'
-    info=Table([[Paragraph('<font color="#0084bb"><b>Riferimento Agenzia</b></font><br/><br/>'+agency,styles['BodyText']),Paragraph('<font color="#0084bb"><b>Dati cliente</b></font><br/><br/>'+Paragraph(str(customer_name or '-'),styles['BodyText']).text+'<br/>'+Paragraph(str(customer_address or '-'),styles['BodyText']).text,styles['BodyText'])]],colWidths=[92*mm,92*mm])
+    safe_customer=str(customer_name or 'Cliente non indicato').replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
+    safe_address=str(customer_address or 'Indirizzo non indicato').replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
+    client_block=f'<font color="#0084bb"><b>Dati cliente</b></font><br/><br/><b>{safe_customer}</b><br/>{safe_address}'
+    info=Table([[Paragraph('<font color="#0084bb"><b>Riferimento Agenzia</b></font><br/><br/>'+agency,styles['BodyText']),Paragraph(client_block,styles['BodyText'])]],colWidths=[92*mm,92*mm])
     info.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),4),('RIGHTPADDING',(0,0),(-1,-1),4)])); story.append(info); story.append(Spacer(1,8*mm))
     story.append(Paragraph('<font color="#0084bb"><b>Riferimento Offerta</b></font>',styles['Heading3']))
     story.append(Paragraph(f'Oggetto: OFFERTA COMMERCIALE<br/>n. {reference or "-"}<br/>Data: {datetime.now().strftime("%d.%m.%Y")}',styles['BodyText']))
     story.append(PageBreak())
     # OFFER PAGE
-    story.append(Table([[Paragraph('<b><font color="#0084bb" size="20">CLIVET</font></b>',styles['Normal']),Paragraph('<b><font size="17">EMBD</font> Climate</b>',ParagraphStyle('p2r',parent=styles['Normal'],alignment=TA_RIGHT))]],colWidths=[90*mm,90*mm])); story.append(Spacer(1,8*mm))
+    top2=Table([[clivet_logo,mbt_logo]],colWidths=[92*mm,92*mm]); top2.setStyle(TableStyle([('ALIGN',(0,0),(0,0),'LEFT'),('ALIGN',(1,0),(1,0),'RIGHT'),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(top2); story.append(Spacer(1,8*mm))
     avail=offer_availability_map(); factor=(1-float(discount1)/100)*(1-float(discount2)/100); goods=0
     data=[[Paragraph('<b>DESCRIZIONE</b>',styles['Normal']),'Q.TÀ',Paragraph('<b>PREZZO NETTO<br/>UNITARIO</b>',styles['Normal']),Paragraph('<b>PREZZO NETTO<br/>TOTALE</b>',styles['Normal'])]]
     for i,r in enumerate(rows,1):
@@ -3630,11 +3641,22 @@ def offer_availability_map():
     except Exception:
         return {}
     result={}
+    today=datetime.now().strftime('%d/%m')
     for r in records or []:
-        code=str(r.get("codice","")).strip().upper()
+        code=str(r.get('codice','')).strip().replace('.0','').upper()
         if not code: continue
-        qty=r.get("disponibilita") or r.get("disponibile") or r.get("quantita") or r.get("qty") or "-"
-        result[code]=str(qty).strip() or "-"
+        date_cols=[k for k in r.keys() if re.fullmatch(r'\d{2}/\d{2}',str(k))]
+        ordered=[]
+        if today in date_cols: ordered.append(today)
+        ordered += [k for k in date_cols if k!=today]
+        found=None
+        for date_key in ordered:
+            try: qty=int(float(str(r.get(date_key,0)).replace(',','.')))
+            except Exception: qty=0
+            if qty>0:
+                found=f'{qty} al {date_key}' if date_key!=today else f'{qty} oggi'
+                break
+        result[code]=found or 'Non disponibile'
     return result
 
 def ensure_offer_store():
