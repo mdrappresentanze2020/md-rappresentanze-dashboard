@@ -3463,7 +3463,13 @@ with st.sidebar:
         st.session_state.user=None
         time.sleep(0.7)
         st.rerun()
-    if user.get("role")=="admin":
+    if user.get("role")=="availability_only":
+        menu_groups={
+            "Consultazione":["Disponibilità"],
+        }
+        # Impedisce di mantenere in sessione una pagina non autorizzata.
+        st.session_state["sidebar_selected_page"]="Disponibilità"
+    elif user.get("role")=="admin":
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
             "Ordini e logistica":["Disponibilità","Ordini Clienti","Codici Ordine","Conferme Ordine","DDT"],
@@ -3495,7 +3501,12 @@ with st.sidebar:
                 for item in group_pages:
                     if st.button(item,key=f"nav_{group_name}_{item}",use_container_width=True):
                         st.session_state["sidebar_selected_page"]=item
-    page=st.session_state.get("sidebar_selected_page","Dashboard")
+    page=st.session_state.get("sidebar_selected_page","Disponibilità" if user.get("role")=="availability_only" else "Dashboard")
+
+# Protezione lato applicazione: un sotto-accesso può raggiungere soltanto Disponibilità,
+# anche tentando di conservare o forzare un'altra pagina nella sessione.
+if user.get("role")=="availability_only":
+    page="Disponibilità"
 
 if page=="Fatturato Prodotti (quantità)": product_turnover_page(user);st.stop()
 if page=="Conferme Ordine": document_archive_page(user,"conferma");st.stop()
