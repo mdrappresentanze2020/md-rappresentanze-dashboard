@@ -2994,8 +2994,15 @@ def enrich_order_rows(pdf_bytes,catalog,customer_code=''):
     text_value,error=extract_pdf_text(pdf_bytes)
     if error:return [],error
     if not text_value.strip():
-        return [{'Codice prodotto':'','Descrizione':'PDF acquisito come immagine: compilazione manuale necessaria','Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':''}], 'PDF senza testo estraibile. Usa il documento affiancato e compila manualmente.'
-    price_list=load_order_price_list(catalog) if catalog!='APPLIED' else {}
+        return [{'Codice prodotto':'','Descrizione':'PDF acquisito come immagine: compilazione manuale necessaria','Quantità':1,'Prezzo listino':0.0,'Catalogo':'','Esito':'DA VERIFICARE','Riga originale':''}], 'PDF senza testo estraibile. Usa il documento affiancato e compila manualmente.'
+    home_split_list=load_order_price_list('HOME / SPLIT')
+    vrf_list=load_order_price_list('VRF')
+    price_list={}
+    for code,item in home_split_list.items():
+        price_list[str(code)]={**item,'catalog_source':'HOME / SPLIT'}
+    for code,item in vrf_list.items():
+        price_list[str(code)]={**item,'catalog_source':'VRF'}
+
     upper=text_value.upper()
     candidates=[]
     # Trova la prima posizione effettiva di ogni codice conosciuto nel PDF.
@@ -3006,7 +3013,7 @@ def enrich_order_rows(pdf_bytes,catalog,customer_code=''):
         for m in re.finditer(rf'(?<!\d){re.escape(code)}(?:{re.escape(code)})?(?!\d)',upper): positions.append(m.start())
         if positions:
             pos=min(positions); qty=_order_qty_near_code(text_value,code)
-            candidates.append((pos,{'Codice prodotto':code,'Descrizione':item.get('model') or item.get('description') or '','Quantità':qty,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'OK','Riga originale':_order_source_excerpt(text_value,code)}))
+            candidates.append((pos,{'Codice prodotto':code,'Descrizione':item.get('model') or item.get('description') or '','Quantità':qty,'Prezzo listino':float(item.get('list_price') or 0),'Catalogo':item.get('catalog_source',''),'Esito':'OK','Riga originale':_order_source_excerpt(text_value,code)}))
     # Solo se il codice non compare, prova il modello noto; mai numeri sconosciuti.
     normalized_text=_normalize_search(upper)
     already={row['Codice prodotto'] for _,row in candidates}
@@ -3018,9 +3025,9 @@ def enrich_order_rows(pdf_bytes,catalog,customer_code=''):
             npos=normalized_text.find(key)
             if npos>=0:
                 # Posizione normalizzata serve solo a mantenere il rapporto d'ordine del modello nel documento.
-                candidates.append((10**8+npos,{'Codice prodotto':code,'Descrizione':model or item.get('description') or '','Quantità':1,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'DA VERIFICARE','Riga originale':model}))
+                candidates.append((10**8+npos,{'Codice prodotto':code,'Descrizione':model or item.get('description') or '','Quantità':1,'Prezzo listino':float(item.get('list_price') or 0),'Catalogo':item.get('catalog_source',''),'Esito':'DA VERIFICARE','Riga originale':model}))
     if not candidates:
-        return [{'Codice prodotto':'','Descrizione':'Nessun codice riconosciuto nei listini caricati','Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':''}],None
+        return [{'Codice prodotto':'','Descrizione':'Nessun codice riconosciuto nei listini HOME / SPLIT e VRF','Quantità':1,'Prezzo listino':0.0,'Catalogo':'','Esito':'DA VERIFICARE','Riga originale':''}],None
     candidates.sort(key=lambda x:x[0])
     return [row for _,row in candidates],None
 
@@ -3033,7 +3040,7 @@ def admin_orders_control_page():
     labels={f"{CLIENTS.get(r['customer_code'],{}).get('name',r['customer_code'])} · {r.get('catalog','HOME / SPLIT')} · {r['reference'] or r['filename']}":r for r in orders}
     selected=labels[st.selectbox('Ordine cliente',list(labels.keys()),key='unified_order_select')]
     catalog=selected.get('catalog') or 'HOME / SPLIT'; customer=CLIENTS.get(selected['customer_code'],{}).get('name',selected['customer_code'])
-    st.info(f'Cliente: {customer} | Catalogo: {catalog} | File: {selected["filename"]}')
+    st.info(f'Cliente: {customer} | Catalogo indicato dal cliente: {catalog} | Verifica automatica: HOME / SPLIT + VRF | File: {selected["filename"]}')
     detected,error=enrich_order_rows(bytes(selected['content']),catalog,selected['customer_code'])
     if error:st.warning(error)
     if not detected:detected=[{'Codice prodotto':'','Descrizione':'','Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':''}]
@@ -3041,9 +3048,9 @@ def admin_orders_control_page():
     left,right=st.columns([1.08,0.92],gap='large')
     with left:
         st.subheader('Decodifica e correzione - stesso ordine del PDF')
-        st.caption('Vengono proposti esclusivamente codici presenti nei listini caricati. P.IVA, telefoni e codici interni cliente vengono ignorati.')
+        st.caption('Vengono proposti esclusivamente codici presenti nei listini HOME / SPLIT e VRF caricati. P.IVA, telefoni e codici interni cliente vengono ignorati.')
         edited=st.data_editor(pd.DataFrame(detected),num_rows='dynamic',use_container_width=True,key=f"unified_editor_{selected['id']}",
-            column_config={'Riga ordine':st.column_config.NumberColumn('Riga',disabled=True),'Codice prodotto':st.column_config.TextColumn('Codice prodotto'),'Descrizione':st.column_config.TextColumn('Descrizione'),'Quantità':st.column_config.NumberColumn('Quantità',min_value=1,step=1,required=True),'Prezzo listino':st.column_config.NumberColumn('Prezzo listino',min_value=0.0,step=1.0,format='€ %.2f'),'Esito':st.column_config.SelectboxColumn('Esito',options=['OK','DA VERIFICARE']),'Riga originale':st.column_config.TextColumn('Riga originale')})
+            column_config={'Riga ordine':st.column_config.NumberColumn('Riga',disabled=True),'Codice prodotto':st.column_config.TextColumn('Codice prodotto'),'Descrizione':st.column_config.TextColumn('Descrizione'),'Quantità':st.column_config.NumberColumn('Quantità',min_value=1,step=1,required=True),'Prezzo listino':st.column_config.NumberColumn('Prezzo listino',min_value=0.0,step=1.0,format='€ %.2f'),'Catalogo':st.column_config.TextColumn('Listino trovato',disabled=True),'Esito':st.column_config.SelectboxColumn('Esito',options=['OK','DA VERIFICARE']),'Riga originale':st.column_config.TextColumn('Riga originale')})
         records=[]
         for row in edited.to_dict('records'):
             code=str(row.get('Codice prodotto','')).strip();desc=str(row.get('Descrizione','')).strip()
@@ -3051,7 +3058,7 @@ def admin_orders_control_page():
             except Exception:qty=1
             try:price=max(float(row.get('Prezzo listino',0) or 0),0)
             except Exception:price=0.0
-            if code or desc:records.append({'Codice prodotto':code,'Descrizione':desc,'Quantità':qty,'Prezzo listino':price,'Totale listino':price*qty,'Esito':row.get('Esito','DA VERIFICARE')})
+            if code or desc:records.append({'Codice prodotto':code,'Descrizione':desc,'Quantità':qty,'Prezzo listino':price,'Totale listino':price*qty,'Catalogo':row.get('Catalogo',''),'Esito':row.get('Esito','DA VERIFICARE')})
         if records:
             export_df=pd.DataFrame(records); st.metric('Righe da verificare',sum(1 for r in records if r['Esito']!='OK'))
             codes='\n'.join(r['Codice prodotto'] for r in records if r['Codice prodotto'])
