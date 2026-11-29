@@ -3433,14 +3433,16 @@ if not st.session_state.user:
     div[data-testid="stForm"]{background:transparent!important;border:0!important;border-radius:0!important;padding:28px 34px 24px!important;box-shadow:none!important;max-width:440px!important;margin-left:auto!important;margin-right:11%!important;margin-top:180px!important}
     div[data-testid="stForm"]:before{content:none!important;display:none!important}
     .login-sections-title{color:#087dac;font-size:21px;font-weight:700;margin:0 0 14px 0;border-bottom:2px solid #087dac;padding-bottom:8px}
-    .login-panel{max-width:420px;margin-left:auto;margin-right:6vw;padding-top:12vh}
-    html,body,[data-testid="stAppViewContainer"],.stApp{height:100vh!important;overflow:hidden!important}
-    div[data-testid="stForm"] [data-testid="stVerticalBlock"]{gap:.45rem!important}
-    div[data-testid="stForm"] input{min-height:40px!important}
-    div[data-testid="stForm"] button{min-height:40px!important}
-    .login-role{color:#087dac;font-size:14px;font-weight:700;letter-spacing:.4px;margin:6px 0 2px 0}
-    div[data-testid="stForm"]{max-width:420px!important;margin-left:auto!important;margin-right:6vw!important;margin-bottom:6px!important}
-    @media (max-width:900px){.login-panel,div[data-testid="stForm"]{margin-left:auto!important;margin-right:auto!important}.login-panel{padding-top:8vh}}
+    .login-panel{max-width:420px;margin-left:auto;margin-right:6vw;padding-top:7vh}
+    html,body,[data-testid="stAppViewContainer"],.stApp{height:100vh!important;max-height:100vh!important;overflow:hidden!important}
+    div[data-testid="stForm"] [data-testid="stVerticalBlock"]{gap:.15rem!important}
+    div[data-testid="stForm"] input{min-height:36px!important}
+    div[data-testid="stForm"] button{min-height:36px!important}
+    .login-role{color:#087dac;font-size:14px;font-weight:700;letter-spacing:.4px;margin:3px 0 1px 0}
+    div[data-testid="stForm"]{max-width:420px!important;margin-left:auto!important;margin-right:6vw!important;margin-bottom:4px!important}
+    div[data-testid="stForm"] [data-testid="stVerticalBlock"]{gap:.15rem!important}
+    div[data-testid="stForm"] [data-testid="stTextInput"]{margin-bottom:0!important}
+    @media (max-width:900px){.login-panel,div[data-testid="stForm"]{margin-left:auto!important;margin-right:auto!important}.login-panel{padding-top:4vh}}
     
     div[data-testid="stForm"] label{display:none!important}
     div[data-testid="stForm"] small,div[data-testid="stForm"] [data-testid="stCaptionContainer"]{display:none!important}
@@ -3464,7 +3466,7 @@ if not st.session_state.user:
             else:
                 st.error("Credenziali ADMIN non valide.")
 
-    st.markdown("""<div style="max-width:420px;margin-left:auto;margin-right:6vw"><div class="login-role">USER</div></div>""",unsafe_allow_html=True)
+    st.markdown("""<div style="max-width:420px;margin:2px 6vw 1px auto"><div class="login-role">USER</div></div>""",unsafe_allow_html=True)
     with st.form("login_user"):
         user_username=st.text_input("Nome utente",placeholder="Nome utente",key="user_username")
         user_password=st.text_input("Password",type="password",placeholder="Password",key="user_password")
