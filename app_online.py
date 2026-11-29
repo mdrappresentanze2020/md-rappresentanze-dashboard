@@ -3442,6 +3442,16 @@ if not st.session_state.user:
     div[data-testid="stForm"]{max-width:420px!important;margin-left:auto!important;margin-right:6vw!important;margin-bottom:4px!important}
     div[data-testid="stForm"] [data-testid="stVerticalBlock"]{gap:.15rem!important}
     div[data-testid="stForm"] [data-testid="stTextInput"]{margin-bottom:0!important}
+
+    [data-testid="stAppViewContainer"]{height:100dvh!important;max-height:100dvh!important;overflow:hidden!important}
+    [data-testid="stMain"]{height:100dvh!important;max-height:100dvh!important;overflow:hidden!important}
+    [data-testid="stMainBlockContainer"]{height:100dvh!important;max-height:100dvh!important;overflow:hidden!important;padding-top:0!important;padding-bottom:0!important}
+    [data-testid="stMainBlockContainer"] > div{height:100%!important;max-height:100%!important;overflow:hidden!important}
+    .login-panel{padding-top:5vh!important}
+    div[data-testid="stForm"]{padding-top:.35rem!important;padding-bottom:.35rem!important}
+    div[data-testid="stForm"] [data-testid="stVerticalBlock"]{gap:.05rem!important}
+    div[data-testid="stForm"] [data-testid="stTextInput"]{margin-top:0!important;margin-bottom:0!important}
+    div[data-testid="stForm"] button{margin-top:.1rem!important}
     @media (max-width:900px){.login-panel,div[data-testid="stForm"]{margin-left:auto!important;margin-right:auto!important}.login-panel{padding-top:4vh}}
     
     div[data-testid="stForm"] label{display:none!important}
@@ -3453,7 +3463,7 @@ if not st.session_state.user:
     with st.form("login_admin"):
         admin_username=st.text_input("Nome utente",placeholder="Nome utente",key="admin_username")
         admin_password=st.text_input("Password",type="password",placeholder="Password",key="admin_password")
-        if st.form_submit_button("Accedi come ADMIN",type="primary"):
+        if st.form_submit_button("Accedi",type="primary"):
             authenticated_user=authenticate(admin_username,admin_password)
             if authenticated_user and authenticated_user.get("role")!="availability_only":
                 clean_username=admin_username.strip()
@@ -3470,7 +3480,7 @@ if not st.session_state.user:
     with st.form("login_user"):
         user_username=st.text_input("Nome utente",placeholder="Nome utente",key="user_username")
         user_password=st.text_input("Password",type="password",placeholder="Password",key="user_password")
-        if st.form_submit_button("Accedi come USER",type="primary"):
+        if st.form_submit_button("Accedi",type="primary"):
             authenticated_user=authenticate(user_username,user_password)
             if authenticated_user and authenticated_user.get("role")=="availability_only":
                 clean_username=user_username.strip()
