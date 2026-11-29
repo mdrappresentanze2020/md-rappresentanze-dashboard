@@ -3548,9 +3548,22 @@ def user_catalogs_page(user):
                         # Se l'utente cambia manualmente pagina dopo una ricerca, rispetta la nuova scelta.
                         if int(page_no)!=int(st.session_state[page_key]) and int(page_no) not in matches:
                             st.session_state[page_key]=int(page_no)
-                    page=doc.load_page(int(st.session_state[page_key])-1)
-                    pix=page.get_pixmap(matrix=fitz.Matrix(1.45,1.45),alpha=False)
-                    st.image(pix.tobytes("png"),caption=f"{label} - pagina {st.session_state[page_key]} di {max_page}",use_container_width=True)
+                    mode=st.radio("Modalità consultazione",["Pagina singola","Scorrimento dalla pagina selezionata"],horizontal=True,key=f"view_mode_{key}")
+                    start_page=int(st.session_state[page_key])
+                    if mode=="Pagina singola":
+                        page=doc.load_page(start_page-1)
+                        pix=page.get_pixmap(matrix=fitz.Matrix(1.45,1.45),alpha=False)
+                        st.image(pix.tobytes("png"),caption=f"{label} - pagina {start_page} di {max_page}",use_container_width=True)
+                    else:
+                        pages_to_show=min(8,max_page-start_page+1)
+                        st.caption(f"Scorrimento a partire da pagina {start_page}. Visualizzo {pages_to_show} pagine alla volta.")
+                        for pno in range(start_page-1,start_page-1+pages_to_show):
+                            page=doc.load_page(pno)
+                            pix=page.get_pixmap(matrix=fitz.Matrix(1.25,1.25),alpha=False)
+                            st.image(pix.tobytes("png"),caption=f"{label} - pagina {pno+1} di {max_page}",use_container_width=True)
+                        if start_page+pages_to_show<=max_page and st.button("Carica le 8 pagine successive",key=f"more_{key}"):
+                            st.session_state[page_key]=min(max_page,start_page+pages_to_show)
+                            st.rerun()
                     doc.close()
                 except Exception as exc:
                     st.warning(f"Anteprima non disponibile: {exc}")
