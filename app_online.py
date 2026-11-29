@@ -3665,8 +3665,6 @@ with st.sidebar:
         menu_groups={
             "Consultazione":["Disponibilità","Listini","Crea offerta"],
         }
-        # Impedisce di mantenere in sessione una pagina non autorizzata.
-        st.session_state["sidebar_selected_page"]="Disponibilità"
     elif user.get("role")=="admin":
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
@@ -3701,9 +3699,9 @@ with st.sidebar:
                         st.session_state["sidebar_selected_page"]=item
     page=st.session_state.get("sidebar_selected_page","Disponibilità" if user.get("role")=="availability_only" else "Dashboard")
 
-# Protezione lato applicazione: un sotto-accesso può raggiungere soltanto Disponibilità,
-# anche tentando di conservare o forzare un'altra pagina nella sessione.
-if user.get("role")=="availability_only":
+# Protezione lato applicazione per gli accessi USER.
+# Consente esclusivamente le tre pagine autorizzate.
+if user.get("role")=="availability_only" and page not in {"Disponibilità","Listini","Crea offerta"}:
     page="Disponibilità"
 
 if page=="Fatturato Prodotti (quantità)": product_turnover_page(user);st.stop()
