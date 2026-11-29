@@ -3448,7 +3448,7 @@ if not st.session_state.user:
     [data-testid="stMainBlockContainer"]{height:100dvh!important;max-height:100dvh!important;overflow:hidden!important;padding-top:0!important;padding-bottom:0!important}
     [data-testid="stMainBlockContainer"] > div{height:100%!important;max-height:100%!important;overflow:hidden!important}
     .login-panel{padding-top:5vh!important}
-    div[data-testid="stForm"]{padding-top:.25rem!important;padding-bottom:.35rem!important;transform:translateY(-28px)!important}
+    div[data-testid="stForm"]{padding-top:.25rem!important;padding-bottom:.35rem!important;transform:translateY(-108px)!important;margin-bottom:-108px!important}
     div[data-testid="stForm"] [data-testid="stVerticalBlock"]{gap:.05rem!important}
     div[data-testid="stForm"] [data-testid="stTextInput"]{margin-top:0!important;margin-bottom:0!important}
     div[data-testid="stForm"] button{margin-top:.1rem!important}
@@ -3476,7 +3476,7 @@ if not st.session_state.user:
             else:
                 st.error("Credenziali ADMIN non valide.")
 
-    st.markdown("""<div style="max-width:420px;margin:-18px 6vw 1px auto"><div class="login-role">USER</div></div>""",unsafe_allow_html=True)
+    st.markdown("""<div style="max-width:420px;margin:10px 6vw 1px auto"><div class="login-role">USER</div></div>""",unsafe_allow_html=True)
     with st.form("login_user"):
         user_username=st.text_input("Nome utente",placeholder="Nome utente",key="user_username")
         user_password=st.text_input("Password",type="password",placeholder="Password",key="user_password")
