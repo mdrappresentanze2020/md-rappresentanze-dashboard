@@ -3418,6 +3418,21 @@ def upload_page():
 
 
 # ==================== LISTINI E MODULO OFFERTE USER ====================
+st.markdown("""<style>
+/* LISTINI USER - eliminazione completa dei riquadri neri */
+div[class*="st-key-open_catalog_"] button,
+div[class*="st-key-more_"] button,
+div[class*="st-key-download_"] button,
+div[class*="st-key-download_"] a{background:#087dac!important;background-color:#087dac!important;border:1px solid #087dac!important;color:#fff!important;border-radius:7px!important}
+div[class*="st-key-open_catalog_"] button *,div[class*="st-key-more_"] button *,div[class*="st-key-download_"] button *,div[class*="st-key-download_"] a *{color:#fff!important;-webkit-text-fill-color:#fff!important}
+div[class*="st-key-search_catalog_"] input{background:#fff!important;background-color:#fff!important;color:#111!important;-webkit-text-fill-color:#111!important;border:1px solid #b9c1c8!important}
+div[class*="st-key-page_select_"] [data-baseweb="select"] > div,
+div[class*="st-key-hit_"] [data-baseweb="select"] > div{background:#fff!important;background-color:#fff!important;color:#111!important;border:1px solid #b9c1c8!important}
+div[class*="st-key-page_select_"] [data-baseweb="select"] *,div[class*="st-key-hit_"] [data-baseweb="select"] *{color:#111!important;-webkit-text-fill-color:#111!important}
+div[class*="st-key-view_mode_"] label{background:#fff!important;background-color:#fff!important;color:#111!important;border:1px solid #c8ced4!important;border-radius:7px!important;padding:6px 10px!important}
+div[class*="st-key-view_mode_"] label *,div[class*="st-key-search_catalog_"] label *,div[class*="st-key-page_select_"] label *,div[class*="st-key-hit_"] label *{color:#111!important;-webkit-text-fill-color:#111!important}
+div[class*="st-key-view_mode_"] label:has(input:checked){background:#eaf6fb!important;background-color:#eaf6fb!important;border-color:#087dac!important}
+</style>""",unsafe_allow_html=True)
 
 st.markdown("""<style>
 /* Listini USER: niente riquadri neri */
