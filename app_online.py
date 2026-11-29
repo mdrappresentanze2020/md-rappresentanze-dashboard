@@ -2994,29 +2994,35 @@ def enrich_order_rows(pdf_bytes,catalog,customer_code=''):
     text_value,error=extract_pdf_text(pdf_bytes)
     if error:return [],error
     if not text_value.strip():
-        return [{'Codice prodotto':'','Descrizione':'PDF acquisito come immagine: compilazione manuale necessaria','Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':''}], 'PDF senza testo estraibile. Usa l’anteprima e compila le righe nello stesso pannello.'
+        return [{'Codice prodotto':'','Descrizione':'PDF acquisito come immagine: compilazione manuale necessaria','Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':''}], 'PDF senza testo estraibile. Usa il documento affiancato e compila manualmente.'
     price_list=load_order_price_list(catalog) if catalog!='APPLIED' else {}
-    upper=text_value.upper(); found={}
-    # Codici del listino realmente presenti nel documento. Gestisce anche codici duplicati senza spazio (es. 500047918500047918).
+    upper=text_value.upper()
+    candidates=[]
+    # Trova la prima posizione effettiva di ogni codice conosciuto nel PDF.
     for code,item in price_list.items():
         code=str(code).strip()
         if not code:continue
-        present=bool(re.search(rf'(?<!\d){re.escape(code)}(?:{re.escape(code)})?(?!\d)',upper))
-        if present:
-            qty=_order_qty_near_code(text_value,code)
-            desc=item.get('model') or item.get('description') or ''
-            pos=min([p for p in [upper.find(code+code),upper.find(code)] if p>=0] or [10**9]); found[code]={'Codice prodotto':code,'Descrizione':desc,'Quantità':qty,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'OK','Riga originale':_order_source_excerpt(text_value,code),'_pos':pos}
-    # I codici numerici non presenti nei listini caricati vengono ignorati: possono essere P.IVA, telefoni o codici interni cliente.
-    # Per modelli senza codice numerico prova il confronto normalizzato con i modelli del listino.
+        positions=[]
+        for m in re.finditer(rf'(?<!\d){re.escape(code)}(?:{re.escape(code)})?(?!\d)',upper): positions.append(m.start())
+        if positions:
+            pos=min(positions); qty=_order_qty_near_code(text_value,code)
+            candidates.append((pos,{'Codice prodotto':code,'Descrizione':item.get('model') or item.get('description') or '','Quantità':qty,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'OK','Riga originale':_order_source_excerpt(text_value,code)}))
+    # Solo se il codice non compare, prova il modello noto; mai numeri sconosciuti.
     normalized_text=_normalize_search(upper)
+    already={row['Codice prodotto'] for _,row in candidates}
     for code,item in price_list.items():
-        if code in found:continue
+        code=str(code).strip()
+        if code in already:continue
         model=str(item.get('model') or '').strip(); key=_normalize_search(model)
-        if len(key)>=7 and key in normalized_text:
-            pos=normalized_text.find(key); found[code]={'Codice prodotto':code,'Descrizione':model or item.get('description') or '','Quantità':1,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'DA VERIFICARE','Riga originale':model,'_pos':pos if pos>=0 else 10**9}
-    if not found:
+        if len(key)>=7:
+            npos=normalized_text.find(key)
+            if npos>=0:
+                # Posizione normalizzata serve solo a mantenere il rapporto d'ordine del modello nel documento.
+                candidates.append((10**8+npos,{'Codice prodotto':code,'Descrizione':model or item.get('description') or '','Quantità':1,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'DA VERIFICARE','Riga originale':model}))
+    if not candidates:
         return [{'Codice prodotto':'','Descrizione':'Nessun codice riconosciuto nei listini caricati','Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':''}],None
-    return list(found.values()),None
+    candidates.sort(key=lambda x:x[0])
+    return [row for _,row in candidates],None
 
 
 def admin_orders_control_page():
@@ -3034,7 +3040,7 @@ def admin_orders_control_page():
     for n,row in enumerate(detected,1): row['Riga ordine']=n
     left,right=st.columns([1.08,0.92],gap='large')
     with left:
-        st.subheader('Decodifica e correzione')
+        st.subheader('Decodifica e correzione - stesso ordine del PDF')
         st.caption('Vengono proposti esclusivamente codici presenti nei listini caricati. P.IVA, telefoni e codici interni cliente vengono ignorati.')
         edited=st.data_editor(pd.DataFrame(detected),num_rows='dynamic',use_container_width=True,key=f"unified_editor_{selected['id']}",
             column_config={'Riga ordine':st.column_config.NumberColumn('Riga',disabled=True),'Codice prodotto':st.column_config.TextColumn('Codice prodotto'),'Descrizione':st.column_config.TextColumn('Descrizione'),'Quantità':st.column_config.NumberColumn('Quantità',min_value=1,step=1,required=True),'Prezzo listino':st.column_config.NumberColumn('Prezzo listino',min_value=0.0,step=1.0,format='€ %.2f'),'Esito':st.column_config.SelectboxColumn('Esito',options=['OK','DA VERIFICARE']),'Riga originale':st.column_config.TextColumn('Riga originale')})
@@ -3059,7 +3065,7 @@ def admin_orders_control_page():
         if st.button('Cancella ordine',type='secondary',disabled=not confirm,key=f"unified_delete_{selected['id']}"):
             delete_customer_pdf_order(selected['id']);st.success('Ordine cancellato definitivamente.');st.rerun()
     with right:
-        st.subheader('Documento originale')
+        st.subheader('Documento originale - confronto affiancato')
         st.download_button('Scarica PDF originale',bytes(selected['content']),selected['filename'],'application/pdf',use_container_width=True,key=f"unified_pdf_{selected['id']}")
         pdf_image_preview(bytes(selected['content']),f"ordine_unificato_{selected['id']}")
 
