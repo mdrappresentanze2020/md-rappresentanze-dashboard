@@ -3419,6 +3419,17 @@ def upload_page():
 
 # ==================== LISTINI E MODULO OFFERTE USER ====================
 st.markdown("""<style>
+/* MODULO OFFERTA USER - controlli chiari, nessun riquadro nero */
+div[class*="st-key-offer_"] input,div[class*="st-key-offer_"] textarea{background:#fff!important;background-color:#fff!important;color:#111!important;-webkit-text-fill-color:#111!important;border:1px solid #b9c1c8!important}
+div[class*="st-key-offer_"] [data-baseweb="select"] > div{background:#fff!important;background-color:#fff!important;color:#111!important;border-color:#b9c1c8!important}
+div[class*="st-key-offer_"] [data-baseweb="select"] *{color:#111!important;-webkit-text-fill-color:#111!important}
+div[class*="st-key-offer_add"] button,div[class*="st-key-offer_remove"] button,div[class*="st-key-offer_clear"] button,div[class*="st-key-offer_pdf"] button,div[class*="st-key-offer_pdf"] a{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border:1px solid #087dac!important}
+div[class*="st-key-offer_add"] button *,div[class*="st-key-offer_remove"] button *,div[class*="st-key-offer_clear"] button *,div[class*="st-key-offer_pdf"] button *,div[class*="st-key-offer_pdf"] a *{color:#fff!important;-webkit-text-fill-color:#fff!important}
+[data-testid="stDataFrame"] [role="grid"],[data-testid="stDataFrame"] [role="row"],[data-testid="stDataFrame"] [role="gridcell"]{background:#fff!important;background-color:#fff!important;color:#111!important}
+[data-testid="stDataFrame"] [role="columnheader"]{background:#eaf6fb!important;background-color:#eaf6fb!important;color:#111!important}
+[data-testid="stDataFrame"] [role="gridcell"] *,[data-testid="stDataFrame"] [role="columnheader"] *{color:#111!important;-webkit-text-fill-color:#111!important}
+</style>""",unsafe_allow_html=True)
+st.markdown("""<style>
 /* LISTINI USER - eliminazione completa dei riquadri neri */
 div[class*="st-key-open_catalog_"] button,
 div[class*="st-key-more_"] button,
@@ -3587,32 +3598,44 @@ def user_catalogs_page(user):
 def euro(value):
     return f"€ {value:,.2f}".replace(",","X").replace(".",",").replace("X",".")
 
-def build_offer_pdf(customer_name, customer_address, reference, notes, rows):
+def build_offer_pdf(customer_name, customer_address, reference, notes, rows, discount1, discount2, transport, mif):
     try:
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4
         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
         from reportlab.lib.enums import TA_RIGHT
         from reportlab.lib.units import mm
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image
     except ModuleNotFoundError:
         return None
     buf=io.BytesIO(); styles=getSampleStyleSheet()
-    doc=SimpleDocTemplate(buf,pagesize=A4,rightMargin=16*mm,leftMargin=16*mm,topMargin=14*mm,bottomMargin=15*mm)
+    doc=SimpleDocTemplate(buf,pagesize=A4,rightMargin=16*mm,leftMargin=16*mm,topMargin=12*mm,bottomMargin=15*mm)
     blue=colors.HexColor("#087dac"); light=colors.HexColor("#eaf6fb")
     story=[]
-    story.append(Table([[Paragraph('<b>MD Rappresentanze</b><br/><font size="8">Agency & Consulting</font>',styles['Normal']),Paragraph('<b>OFFERTA COMMERCIALE</b>',ParagraphStyle('r',parent=styles['Heading2'],alignment=TA_RIGHT,textColor=blue))]],colWidths=[88*mm,88*mm]))
-    story.append(Spacer(1,8*mm))
+    logo_path="logo_md.png"
+    if os.path.exists(logo_path):
+        logo=Image(logo_path,width=48*mm,height=20*mm,kind="proportional")
+        brand=logo
+    else:
+        brand=Paragraph('<b>MD Rappresentanze</b><br/><font size="8">Agency &amp; Consulting</font>',styles['Normal'])
+    story.append(Table([[brand,Paragraph('<b>OFFERTA COMMERCIALE</b>',ParagraphStyle('r',parent=styles['Heading2'],alignment=TA_RIGHT,textColor=blue))]],colWidths=[88*mm,88*mm],style=[('VALIGN',(0,0),(-1,-1),'TOP')]))
+    story.append(Spacer(1,6*mm))
     details=[["Cliente",customer_name or "-"],["Indirizzo",customer_address or "-"],["Riferimento",reference or "-"],["Data",datetime.now().strftime("%d/%m/%Y")]]
     t=Table(details,colWidths=[35*mm,141*mm]); t.setStyle(TableStyle([('BACKGROUND',(0,0),(0,-1),light),('TEXTCOLOR',(0,0),(0,-1),blue),('FONTNAME',(0,0),(0,-1),'Helvetica-Bold'),('GRID',(0,0),(-1,-1),.35,colors.HexColor('#b9c9d3')),('PADDING',(0,0),(-1,-1),6)])); story += [t,Spacer(1,7*mm)]
-    data=[["Codice","Descrizione","Q.tà","Prezzo unitario","Totale"]]
-    grand=0
+    data=[["Codice","Descrizione","Q.tà","Prezzo netto","Totale netto"]]
+    goods_net=0.0
+    factor=(1-float(discount1)/100.0)*(1-float(discount2)/100.0)
     for r in rows:
-        total=float(r['qty'])*float(r['price']); grand+=total
-        data.append([r['code'],Paragraph(r['description'],styles['BodyText']),str(r['qty']),euro(r['price']),euro(total)])
+        net_price=float(r['price'])*factor
+        line_total=float(r['qty'])*net_price; goods_net+=line_total
+        data.append([r['code'],Paragraph(r['description'],styles['BodyText']),str(r['qty']),euro(net_price),euro(line_total)])
+    grand=goods_net+float(transport)+float(mif)
+    data.append(["","","","Totale prodotti",euro(goods_net)])
+    if float(transport)!=0: data.append(["","","","Trasporto",euro(float(transport))])
+    if float(mif)!=0: data.append(["","","","Quota MIF",euro(float(mif))])
     data.append(["","","","TOTALE OFFERTA",euro(grand)])
     tab=Table(data,repeatRows=1,colWidths=[27*mm,78*mm,14*mm,28*mm,29*mm])
-    tab.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),blue),('TEXTCOLOR',(0,0),(-1,0),colors.white),('FONTNAME',(0,0),(-1,0),'Helvetica-Bold'),('GRID',(0,0),(-1,-2),.35,colors.HexColor('#c2ccd2')),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('ALIGN',(2,1),(-1,-1),'RIGHT'),('BACKGROUND',(0,-1),(-1,-1),light),('FONTNAME',(3,-1),(-1,-1),'Helvetica-Bold'),('PADDING',(0,0),(-1,-1),5)]))
+    tab.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),blue),('TEXTCOLOR',(0,0),(-1,0),colors.white),('FONTNAME',(0,0),(-1,0),'Helvetica-Bold'),('GRID',(0,0),(-1,-1),.35,colors.HexColor('#c2ccd2')),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('ALIGN',(2,1),(-1,-1),'RIGHT'),('BACKGROUND',(0,-1),(-1,-1),light),('FONTNAME',(3,-1),(-1,-1),'Helvetica-Bold'),('PADDING',(0,0),(-1,-1),5)]))
     story.append(tab)
     if notes: story += [Spacer(1,7*mm),Paragraph('<b>Note</b>',styles['Heading4']),Paragraph(notes,styles['BodyText'])]
     story += [Spacer(1,12*mm),Paragraph("Offerta soggetta a verifica e conferma definitiva da parte di MD Rappresentanze.",ParagraphStyle('foot',parent=styles['BodyText'],fontSize=8,textColor=colors.grey))]
@@ -3622,48 +3645,60 @@ def user_offer_page(user):
     if user.get("role")!="availability_only":
         st.error("Sezione disponibile soltanto negli accessi USER."); st.stop()
     st.title("Crea offerta")
-    st.caption("Seleziona i prodotti dal listino pubblicato, inserisci le quantità e genera il PDF stampabile.")
+    st.caption("Seleziona i prodotti, applica gli sconti e genera il PDF con i soli prezzi netti.")
     try: df=parse_offer_price_list(current_price_list_bytes())
     except Exception as exc: st.error(f"Listino prodotti non disponibile: {exc}"); st.stop()
     customer_code=str(user.get("customer_code","")).strip().upper()
     default_customer=CLIENTS.get(customer_code,{}).get("name",customer_code)
     st.session_state.setdefault("offer_cart",[])
     c1,c2=st.columns(2)
-    customer_name=c1.text_input("Cliente",value=default_customer)
-    customer_address=c2.text_input("Indirizzo / località")
-    reference=st.text_input("Riferimento offerta",value=f"OFF-{datetime.now().strftime('%Y%m%d-%H%M')}")
-    query=st.text_input("Cerca prodotto per codice o descrizione")
+    customer_name=c1.text_input("Cliente",value=default_customer,key="offer_customer")
+    customer_address=c2.text_input("Indirizzo / località",key="offer_address")
+    reference=st.text_input("Riferimento offerta",value=f"OFF-{datetime.now().strftime('%Y%m%d-%H%M')}",key="offer_reference")
+    query=st.text_input("Cerca prodotto per codice o descrizione",key="offer_search")
     filtered=df
     if query.strip():
         q=query.strip().lower(); filtered=df[df["CodArt"].str.lower().str.contains(q,na=False)|df["DesArt1"].str.lower().str.contains(q,na=False)]
     filtered=filtered.head(100)
     options=[f"{r.CodArt} | {r.DesArt1} | {euro(float(r.PrezzoListino))}" for r in filtered.itertuples()]
     if options:
-        selected=st.selectbox("Prodotto",options)
+        selected=st.selectbox("Prodotto",options,key="offer_product")
         idx=options.index(selected); row=filtered.iloc[idx]
-        qty=st.number_input("Quantità",min_value=1,max_value=999,value=1,step=1)
-        if st.button("Aggiungi all'offerta",type="primary"):
+        qty=st.number_input("Quantità",min_value=1,max_value=999,value=1,step=1,key="offer_qty")
+        if st.button("Aggiungi all'offerta",type="primary",key="offer_add"):
             st.session_state.offer_cart.append({"code":row["CodArt"],"description":row["DesArt1"],"price":float(row["PrezzoListino"]),"qty":int(qty)})
             st.rerun()
     else: st.warning("Nessun prodotto trovato.")
     if st.session_state.offer_cart:
+        st.subheader("Condizioni economiche")
+        d1,d2,tr,mi=st.columns(4)
+        discount1=d1.number_input("Sconto 1 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount1")
+        discount2=d2.number_input("Sconto 2 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount2")
+        transport=tr.number_input("Trasporto (€)",min_value=0.0,value=0.0,step=10.0,key="offer_transport")
+        mif=mi.number_input("Quota MIF (€)",min_value=0.0,value=0.0,step=1.0,key="offer_mif")
+        factor=(1-float(discount1)/100.0)*(1-float(discount2)/100.0)
         view=pd.DataFrame(st.session_state.offer_cart)
-        view["Totale"]=view["price"]*view["qty"]
-        st.dataframe(view.rename(columns={"code":"Codice","description":"Descrizione","price":"Prezzo","qty":"Quantità"}),use_container_width=True,hide_index=True)
-        st.metric("Totale offerta",euro(float(view["Totale"].sum())))
-        remove=st.selectbox("Rimuovi una riga",range(len(st.session_state.offer_cart)),format_func=lambda i:f"{st.session_state.offer_cart[i]['code']} - {st.session_state.offer_cart[i]['description']}")
+        view["Prezzo netto"]=view["price"]*factor
+        view["Totale netto"]=view["Prezzo netto"]*view["qty"]
+        display=view[["code","description","qty","Prezzo netto","Totale netto"]].rename(columns={"code":"Codice","description":"Descrizione","qty":"Quantità"})
+        st.dataframe(display,use_container_width=True,hide_index=True)
+        goods_net=float(view["Totale netto"].sum()); grand=goods_net+float(transport)+float(mif)
+        m1,m2,m3=st.columns(3)
+        m1.metric("Totale prodotti netto",euro(goods_net)); m2.metric("Trasporto + MIF",euro(float(transport)+float(mif))); m3.metric("Totale offerta",euro(grand))
+        remove=st.selectbox("Rimuovi una riga",range(len(st.session_state.offer_cart)),format_func=lambda i:f"{st.session_state.offer_cart[i]['code']} - {st.session_state.offer_cart[i]['description']}",key="offer_remove_select")
         a,b=st.columns(2)
-        if a.button("Rimuovi riga"):
+        if a.button("Rimuovi riga",key="offer_remove"):
             st.session_state.offer_cart.pop(remove); st.rerun()
-        if b.button("Svuota offerta"):
+        if b.button("Svuota offerta",key="offer_clear"):
             st.session_state.offer_cart=[]; st.rerun()
-        notes=st.text_area("Note dell'offerta")
-        pdf=build_offer_pdf(customer_name,customer_address,reference,notes,st.session_state.offer_cart)
+        notes=st.text_area("Note dell'offerta",key="offer_notes")
+        pdf=build_offer_pdf(customer_name,customer_address,reference,notes,st.session_state.offer_cart,discount1,discount2,transport,mif)
         if pdf is None:
-            st.error("Generazione PDF non disponibile: manca la libreria reportlab nell'ambiente Streamlit. Aggiungi reportlab al file requirements.txt e riavvia l'app.")
+            st.error("Generazione PDF non disponibile: manca reportlab nell'ambiente Streamlit.")
         else:
-            st.download_button("Genera e scarica PDF stampabile",data=pdf,file_name=f"{reference or 'offerta'}.pdf",mime="application/pdf",type="primary")
+            st.download_button("Genera e scarica PDF stampabile",data=pdf,file_name=f"{reference or 'offerta'}.pdf",mime="application/pdf",type="primary",key="offer_pdf")
     else: st.info("Aggiungi almeno un prodotto per creare l'offerta.")
+
 # ================== FINE LISTINI E MODULO OFFERTE USER ==================
 
 st.session_state.setdefault("user",None)
