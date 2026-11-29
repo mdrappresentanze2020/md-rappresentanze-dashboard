@@ -2921,17 +2921,7 @@ def send_order_page(user):
     is_admin=user.get('role')=='admin'
     code=str(user.get('customer_code') or user.get('code') or '').strip().upper()
     if is_admin:
-        st.title('Ordini Clienti')
-        orders=load_customer_pdf_orders()
-        if not orders: st.info('Nessun ordine cliente caricato.');return
-        labels={f"{CLIENTS.get(r['customer_code'],{}).get('name',r['customer_code'])} · {r.get('catalog','HOME / SPLIT')} · {r['reference'] or r['filename']} · {r['created_at']}":r for r in orders}
-        selected=labels[st.selectbox('Ordine',list(labels.keys()))]
-        st.download_button('Scarica PDF ordine',bytes(selected['content']),selected['filename'],'application/pdf',use_container_width=True)
-        confirm_admin=st.checkbox('Confermo di voler cancellare definitivamente questo ordine',key=f"admin_delete_confirm_{selected['id']}")
-        if st.button('Cancella ordine',type='secondary',use_container_width=True,disabled=not confirm_admin,key=f"admin_delete_{selected['id']}"):
-            delete_customer_pdf_order(selected['id'])
-            st.success('Ordine cancellato definitivamente.');st.rerun()
-        pdf_image_preview(bytes(selected['content']),'ordine_cliente')
+        admin_orders_control_page()
         return
     st.title('Invia Ordine')
     st.caption('Carica l’ordine cliente in PDF. Il documento resta associato al tuo account.')
@@ -2976,32 +2966,113 @@ def send_order_page(user):
 def _normalize_search(value):
     return re.sub(r'[^A-Z0-9]','',str(value or '').upper())
 
-def enrich_order_rows(pdf_bytes,catalog):
+def _order_qty_near_code(text_value,code):
+    upper=text_value.upper(); patterns=[code+code,code]
+    for token in patterns:
+        pos=upper.find(token)
+        if pos<0: continue
+        segment=re.sub(r'\s+',' ',upper[pos+len(token):pos+len(token)+260])
+        tests=[
+            r'\b(?:PZ|NR|N\.N\.)\s*([0-9]{1,3})(?:[,.]0{1,4})?\b',
+            r'\b([0-9]{1,3})[,.]0{3,4}\s+[0-9][0-9.,]*\s*(?:PZ|NR)\b',
+            r'\bQ\.?T(?:A|À)?\.?\s*[:=-]?\s*([0-9]{1,3})\b'
+        ]
+        for pattern in tests:
+            m=re.search(pattern,segment)
+            if m:
+                try:return max(int(m.group(1)),1)
+                except Exception:pass
+    return 1
+
+def _order_source_excerpt(text_value,code,limit=180):
+    compact=re.sub(r'\s+',' ',text_value)
+    upper=compact.upper(); pos=upper.find(code+code)
+    if pos<0: pos=upper.find(code)
+    return compact[pos:pos+limit].strip() if pos>=0 else ''
+
+def enrich_order_rows(pdf_bytes,catalog,customer_code=''):
     text_value,error=extract_pdf_text(pdf_bytes)
-    if error or not text_value: return [],error or 'Testo non estraibile'
+    if error:return [],error
+    if not text_value.strip():
+        return [{'Codice prodotto':'','Descrizione':'PDF acquisito come immagine: compilazione manuale necessaria','Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':''}], 'PDF senza testo estraibile. Usa l’anteprima e compila le righe nello stesso pannello.'
     price_list=load_order_price_list(catalog) if catalog!='APPLIED' else {}
-    upper=text_value.upper();found={}
-    # Prima cerca tutti i codici numerici esatti del listino nel PDF.
+    upper=text_value.upper(); found={}
+    # Codici del listino realmente presenti nel documento. Gestisce anche codici duplicati senza spazio (es. 500047918500047918).
     for code,item in price_list.items():
-        hits=len(re.findall(rf'(?<!\d){re.escape(code)}(?!\d)',upper))
-        if hits: found[code]={'Codice prodotto':code,'Descrizione':item.get('model') or item.get('description') or '','Quantità':hits,'Prezzo listino':float(item.get('list_price') or 0)}
-    # Se il PDF usa il modello/descrizione, cerca corrispondenze normalizzate sufficientemente lunghe.
-    if not found and price_list:
-        normalized_text=_normalize_search(upper)
-        for code,item in price_list.items():
-            model=str(item.get('model') or '').strip()
-            key=_normalize_search(model)
-            if len(key)>=6 and key in normalized_text:
-                found[code]={'Codice prodotto':code,'Descrizione':model or item.get('description') or '','Quantità':1,'Prezzo listino':float(item.get('list_price') or 0)}
-    if catalog=='APPLIED':
-        # Per APPLIED proponi righe descrittive modificabili, senza inventare codici.
+        code=str(code).strip()
+        if not code:continue
+        present=bool(re.search(rf'(?<!\d){re.escape(code)}(?:{re.escape(code)})?(?!\d)',upper))
+        if present:
+            qty=_order_qty_near_code(text_value,code)
+            desc=item.get('model') or item.get('description') or ''
+            found[code]={'Codice prodotto':code,'Descrizione':desc,'Quantità':qty,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'OK','Riga originale':_order_source_excerpt(text_value,code)}
+    # Recupera eventuali codici numerici non presenti nel listino, lasciandoli da verificare.
+    raw_codes=[]
+    for m in re.finditer(r'(?<!\d)(\d{8,9})(?:\1)?(?!\d)',upper):
+        code=m.group(1)
+        if code not in raw_codes:raw_codes.append(code)
+    for code in raw_codes:
+        if code in found:continue
+        # Esclude P.IVA, telefoni e numeri anagrafici se non vicini a CLIVET/riga prodotto.
+        excerpt=_order_source_excerpt(text_value,code)
+        if 'CLIVET' not in excerpt.upper() and catalog!='APPLIED':continue
+        found[code]={'Codice prodotto':code,'Descrizione':'','Quantità':_order_qty_near_code(text_value,code),'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':excerpt}
+    # Per modelli senza codice numerico prova il confronto normalizzato con i modelli del listino.
+    normalized_text=_normalize_search(upper)
+    for code,item in price_list.items():
+        if code in found:continue
+        model=str(item.get('model') or '').strip(); key=_normalize_search(model)
+        if len(key)>=7 and key in normalized_text:
+            found[code]={'Codice prodotto':code,'Descrizione':model or item.get('description') or '','Quantità':1,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'DA VERIFICARE','Riga originale':model}
+    if not found:
         useful=[]
         for line in text_value.splitlines():
             line=re.sub(r'\s+',' ',line).strip()
             if len(line)>=6 and re.search(r'[A-Za-z]',line) and re.search(r'\d',line):
-                useful.append({'Codice prodotto':'','Descrizione':line[:180],'Quantità':1,'Prezzo listino':0.0})
-        return useful[:40],None
+                useful.append({'Codice prodotto':'','Descrizione':line[:180],'Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':line[:180]})
+        return useful[:24],None
     return list(found.values()),None
+
+
+def admin_orders_control_page():
+    st.title('Ordini Clienti')
+    st.caption('Documento originale e decodifica sono riuniti nella stessa pagina. Controlla e correggi prima di esportare i codici.')
+    orders=load_customer_pdf_orders()
+    if not orders:st.info('Nessun ordine cliente disponibile.');return
+    labels={f"{CLIENTS.get(r['customer_code'],{}).get('name',r['customer_code'])} · {r.get('catalog','HOME / SPLIT')} · {r['reference'] or r['filename']}":r for r in orders}
+    selected=labels[st.selectbox('Ordine cliente',list(labels.keys()),key='unified_order_select')]
+    catalog=selected.get('catalog') or 'HOME / SPLIT'; customer=CLIENTS.get(selected['customer_code'],{}).get('name',selected['customer_code'])
+    st.info(f'Cliente: {customer} | Catalogo: {catalog} | File: {selected["filename"]}')
+    detected,error=enrich_order_rows(bytes(selected['content']),catalog,selected['customer_code'])
+    if error:st.warning(error)
+    if not detected:detected=[{'Codice prodotto':'','Descrizione':'','Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':''}]
+    tab_check,tab_pdf=st.tabs(['Controllo e correzione','Documento originale'])
+    with tab_check:
+        edited=st.data_editor(pd.DataFrame(detected),num_rows='dynamic',use_container_width=True,key=f"unified_editor_{selected['id']}",
+            column_config={'Codice prodotto':st.column_config.TextColumn('Codice prodotto'),'Descrizione':st.column_config.TextColumn('Descrizione'),'Quantità':st.column_config.NumberColumn('Quantità',min_value=1,step=1,required=True),'Prezzo listino':st.column_config.NumberColumn('Prezzo listino',min_value=0.0,step=1.0,format='€ %.2f'),'Esito':st.column_config.SelectboxColumn('Esito',options=['OK','DA VERIFICARE']),'Riga originale':st.column_config.TextColumn('Riga originale')})
+        records=[]
+        for row in edited.to_dict('records'):
+            code=str(row.get('Codice prodotto','')).strip();desc=str(row.get('Descrizione','')).strip()
+            try:qty=max(int(row.get('Quantità',1) or 1),1)
+            except Exception:qty=1
+            try:price=max(float(row.get('Prezzo listino',0) or 0),0)
+            except Exception:price=0.0
+            if code or desc:records.append({'Codice prodotto':code,'Descrizione':desc,'Quantità':qty,'Prezzo listino':price,'Totale listino':price*qty,'Esito':row.get('Esito','DA VERIFICARE')})
+        if records:
+            export_df=pd.DataFrame(records); st.metric('Righe da verificare',sum(1 for r in records if r['Esito']!='OK'))
+            codes='\n'.join(r['Codice prodotto'] for r in records if r['Codice prodotto'])
+            code_qty='\n'.join(f"{r['Codice prodotto']}\t{r['Quantità']}" for r in records if r['Codice prodotto'])
+            csv_bytes=export_df.to_csv(index=False,sep=';').encode('utf-8-sig')
+            c1,c2=st.columns(2)
+            c1.download_button('Scarica codici e quantità',code_qty.encode('utf-8'),file_name=f"codici_ordine_{selected['id']}.txt",mime='text/plain',use_container_width=True)
+            c2.download_button('Scarica CSV completo',csv_bytes,file_name=f"codici_ordine_{selected['id']}.csv",mime='text/csv',use_container_width=True)
+            with st.expander('Anteprima codici pronti da copiare'):st.code(codes or 'Nessun codice inserito',language=None)
+        confirm=st.checkbox('Confermo di voler cancellare definitivamente questo ordine',key=f"unified_delete_confirm_{selected['id']}")
+        if st.button('Cancella ordine',type='secondary',disabled=not confirm,key=f"unified_delete_{selected['id']}"):
+            delete_customer_pdf_order(selected['id']);st.success('Ordine cancellato definitivamente.');st.rerun()
+    with tab_pdf:
+        st.download_button('Scarica PDF originale',bytes(selected['content']),selected['filename'],'application/pdf',use_container_width=True,key=f"unified_pdf_{selected['id']}")
+        pdf_image_preview(bytes(selected['content']),f"ordine_unificato_{selected['id']}")
 
 def order_codes_page():
     st.title('Codici Ordine')
@@ -3864,7 +3935,7 @@ with st.sidebar:
     elif user.get("role")=="admin":
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
-            "Ordini e logistica":["Disponibilità","Ordini Clienti","Codici Ordine","Conferme Ordine","DDT"],
+            "Ordini e logistica":["Disponibilità","Ordini Clienti","Conferme Ordine","DDT"],
             "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Aggiorna dati"],
             "Accordi commerciali":["Accordi commerciali"],
             "Amministrazione / Sistema":["Stato sincronizzazione Clivet","Gestione PDF conferme","Gestione listini USER","Test notifica Resend"],
@@ -3911,7 +3982,7 @@ if page=="Crea offerta": user_offer_page(user);st.stop()
 if page=="Disponibilità": availability_page(user);st.stop()
 if page=="Invia Ordine": send_order_page(user);st.stop()
 if page=="Ordini Clienti": send_order_page(user);st.stop()
-if page=="Codici Ordine": order_codes_page();st.stop()
+if page=="Codici Ordine": admin_orders_control_page();st.stop()
 if page=="Gestione listini ordini": price_lists_admin_page();st.stop()
 if page=="Test notifica Resend": test_resend_page();st.stop()
 if page=="Stato sincronizzazione Clivet": clivet_sync_admin_page();st.stop()
