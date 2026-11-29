@@ -3006,17 +3006,7 @@ def enrich_order_rows(pdf_bytes,catalog,customer_code=''):
             qty=_order_qty_near_code(text_value,code)
             desc=item.get('model') or item.get('description') or ''
             found[code]={'Codice prodotto':code,'Descrizione':desc,'Quantità':qty,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'OK','Riga originale':_order_source_excerpt(text_value,code)}
-    # Recupera eventuali codici numerici non presenti nel listino, lasciandoli da verificare.
-    raw_codes=[]
-    for m in re.finditer(r'(?<!\d)(\d{8,9})(?:\1)?(?!\d)',upper):
-        code=m.group(1)
-        if code not in raw_codes:raw_codes.append(code)
-    for code in raw_codes:
-        if code in found:continue
-        # Esclude P.IVA, telefoni e numeri anagrafici se non vicini a CLIVET/riga prodotto.
-        excerpt=_order_source_excerpt(text_value,code)
-        if 'CLIVET' not in excerpt.upper() and catalog!='APPLIED':continue
-        found[code]={'Codice prodotto':code,'Descrizione':'','Quantità':_order_qty_near_code(text_value,code),'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':excerpt}
+    # I codici numerici non presenti nei listini caricati vengono ignorati: possono essere P.IVA, telefoni o codici interni cliente.
     # Per modelli senza codice numerico prova il confronto normalizzato con i modelli del listino.
     normalized_text=_normalize_search(upper)
     for code,item in price_list.items():
@@ -3025,12 +3015,7 @@ def enrich_order_rows(pdf_bytes,catalog,customer_code=''):
         if len(key)>=7 and key in normalized_text:
             found[code]={'Codice prodotto':code,'Descrizione':model or item.get('description') or '','Quantità':1,'Prezzo listino':float(item.get('list_price') or 0),'Esito':'DA VERIFICARE','Riga originale':model}
     if not found:
-        useful=[]
-        for line in text_value.splitlines():
-            line=re.sub(r'\s+',' ',line).strip()
-            if len(line)>=6 and re.search(r'[A-Za-z]',line) and re.search(r'\d',line):
-                useful.append({'Codice prodotto':'','Descrizione':line[:180],'Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':line[:180]})
-        return useful[:24],None
+        return [{'Codice prodotto':'','Descrizione':'Nessun codice riconosciuto nei listini caricati','Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':''}],None
     return list(found.values()),None
 
 
@@ -3046,8 +3031,10 @@ def admin_orders_control_page():
     detected,error=enrich_order_rows(bytes(selected['content']),catalog,selected['customer_code'])
     if error:st.warning(error)
     if not detected:detected=[{'Codice prodotto':'','Descrizione':'','Quantità':1,'Prezzo listino':0.0,'Esito':'DA VERIFICARE','Riga originale':''}]
-    tab_check,tab_pdf=st.tabs(['Controllo e correzione','Documento originale'])
-    with tab_check:
+    left,right=st.columns([1.08,0.92],gap='large')
+    with left:
+        st.subheader('Decodifica e correzione')
+        st.caption('Vengono proposti esclusivamente codici presenti nei listini caricati. P.IVA, telefoni e codici interni cliente vengono ignorati.')
         edited=st.data_editor(pd.DataFrame(detected),num_rows='dynamic',use_container_width=True,key=f"unified_editor_{selected['id']}",
             column_config={'Codice prodotto':st.column_config.TextColumn('Codice prodotto'),'Descrizione':st.column_config.TextColumn('Descrizione'),'Quantità':st.column_config.NumberColumn('Quantità',min_value=1,step=1,required=True),'Prezzo listino':st.column_config.NumberColumn('Prezzo listino',min_value=0.0,step=1.0,format='€ %.2f'),'Esito':st.column_config.SelectboxColumn('Esito',options=['OK','DA VERIFICARE']),'Riga originale':st.column_config.TextColumn('Riga originale')})
         records=[]
@@ -3070,7 +3057,8 @@ def admin_orders_control_page():
         confirm=st.checkbox('Confermo di voler cancellare definitivamente questo ordine',key=f"unified_delete_confirm_{selected['id']}")
         if st.button('Cancella ordine',type='secondary',disabled=not confirm,key=f"unified_delete_{selected['id']}"):
             delete_customer_pdf_order(selected['id']);st.success('Ordine cancellato definitivamente.');st.rerun()
-    with tab_pdf:
+    with right:
+        st.subheader('Documento originale')
         st.download_button('Scarica PDF originale',bytes(selected['content']),selected['filename'],'application/pdf',use_container_width=True,key=f"unified_pdf_{selected['id']}")
         pdf_image_preview(bytes(selected['content']),f"ordine_unificato_{selected['id']}")
 
