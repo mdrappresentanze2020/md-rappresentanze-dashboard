@@ -2820,10 +2820,9 @@ CUSTOMER_ORDER_EMAILS_BY_NAME={
 }
 
 def customer_order_email(customer_code):
-    direct=CUSTOMER_ORDER_EMAILS.get(str(customer_code).strip().upper())
-    if direct:return direct
-    customer_name=CLIENTS.get(customer_code,{}).get("name","").strip().upper()
-    return next((email for name,email in CUSTOMER_ORDER_EMAILS_BY_NAME.items() if name in customer_name),"")
+    # TEST TEMPORANEO: tutte le ricevute cliente vengono deviate alla casella di prova.
+    # Non usare questa versione in produzione dopo la verifica.
+    return "mdrappresentanze2020@gmail.com"
 
 def send_customer_order_receipt(customer_code,catalog,reference,filename):
     settings=st.secrets.get("resend",{})
