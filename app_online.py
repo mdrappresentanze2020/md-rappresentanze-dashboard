@@ -3418,6 +3418,17 @@ def upload_page():
 
 
 # ==================== LISTINI E MODULO OFFERTE USER ====================
+
+st.markdown("""<style>
+/* Listini USER: niente riquadri neri */
+div[class*="st-key-open_catalog_"] button,
+div[class*="st-key-download_"] button,
+div[class*="st-key-download_"] a{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border:1px solid #087dac!important;border-radius:7px!important}
+div[class*="st-key-open_catalog_"] button *,div[class*="st-key-download_"] button *,div[class*="st-key-download_"] a *{color:#fff!important;-webkit-text-fill-color:#fff!important}
+div[class*="st-key-search_catalog_"] input{background:#fff!important;color:#111!important;-webkit-text-fill-color:#111!important;border:1px solid #b7c0c8!important}
+div[class*="st-key-search_catalog_"] label *,div[class*="st-key-page_select_"] label *,div[class*="st-key-hit_"] label *{color:#111!important;-webkit-text-fill-color:#111!important}
+div[class*="st-key-page_select_"] [data-baseweb="select"] > div,div[class*="st-key-hit_"] [data-baseweb="select"] > div{background:#fff!important;color:#111!important;border-color:#b7c0c8!important}
+</style>""",unsafe_allow_html=True)
 # Stile chiaro dedicato ai pulsanti download dei listini
 st.markdown("""<style>
 [data-testid="stDownloadButton"] a,
@@ -3507,44 +3518,43 @@ def user_catalogs_page(user):
                 continue
             data=bytes(asset["content"])
             st.caption(f"Versione: {asset['filename']} - aggiornato {asset['updated_at']}")
-            if st.button(f"Consulta {label}",key=f"open_catalog_{key}",type="primary"):
+            if st.button(f"Consulta {label}",key=f"open_catalog_{key}"):
                 st.session_state[f"catalog_open_{key}"]=not st.session_state.get(f"catalog_open_{key}",False)
             if st.session_state.get(f"catalog_open_{key}",False):
                 try:
                     import fitz
                     doc=fitz.open(stream=data,filetype="pdf")
                     max_page=max(1,len(doc))
+                    page_key=f"catalog_page_{key}"
+                    st.session_state.setdefault(page_key,1)
                     search_term=st.text_input("Ricerca nel listino",placeholder="Codice prodotto, modello o descrizione",key=f"search_catalog_{key}")
+                    matches=[]
                     if search_term.strip():
-                        matches=[]
-                        term=search_term.strip()
+                        term=search_term.strip().casefold()
                         for pno in range(max_page):
-                            page_text=doc.load_page(pno).get_text("text") or ""
-                            if term.casefold() in page_text.casefold():
-                                matches.append(pno+1)
+                            page_text=(doc.load_page(pno).get_text("text") or "").casefold()
+                            if term in page_text: matches.append(pno+1)
                         if matches:
                             st.success(f"Trovato in {len(matches)} pagina/e: " + ", ".join(map(str,matches[:30])) + ("..." if len(matches)>30 else ""))
                             hit=st.selectbox("Vai a una pagina trovata",matches,key=f"hit_{key}")
-                            if st.button("Apri risultato",key=f"goto_{key}"):
-                                st.session_state[f"catalog_page_{key}"]=int(hit); st.rerun()
+                            # Il risultato selezionato diventa direttamente la pagina visualizzata.
+                            st.session_state[page_key]=int(hit)
                         else:
                             st.info("Nessuna corrispondenza trovata nel testo del PDF.")
-                    cprev,cpage,cnext=st.columns([1,2,1])
-                    page_key=f"catalog_page_{key}"
-                    st.session_state.setdefault(page_key,1)
-                    if cprev.button("Pagina precedente",key=f"prev_{key}",disabled=st.session_state[page_key]<=1):
-                        st.session_state[page_key]-=1; st.rerun()
-                    selected_page=cpage.number_input("Pagina",min_value=1,max_value=max_page,value=int(st.session_state[page_key]),step=1,key=f"input_{key}")
-                    st.session_state[page_key]=int(selected_page)
-                    if cnext.button("Pagina successiva",key=f"next_{key}",disabled=st.session_state[page_key]>=max_page):
-                        st.session_state[page_key]+=1; st.rerun()
-                    page=doc.load_page(st.session_state[page_key]-1)
+                    page_no=st.selectbox("Pagina da consultare",list(range(1,max_page+1)),index=max(0,min(max_page-1,int(st.session_state[page_key])-1)),key=f"page_select_{key}")
+                    if not matches:
+                        st.session_state[page_key]=int(page_no)
+                    else:
+                        # Se l'utente cambia manualmente pagina dopo una ricerca, rispetta la nuova scelta.
+                        if int(page_no)!=int(st.session_state[page_key]) and int(page_no) not in matches:
+                            st.session_state[page_key]=int(page_no)
+                    page=doc.load_page(int(st.session_state[page_key])-1)
                     pix=page.get_pixmap(matrix=fitz.Matrix(1.45,1.45),alpha=False)
                     st.image(pix.tobytes("png"),caption=f"{label} - pagina {st.session_state[page_key]} di {max_page}",use_container_width=True)
                     doc.close()
                 except Exception as exc:
                     st.warning(f"Anteprima non disponibile: {exc}")
-            st.download_button(f"Scarica {label}",data=data,file_name=asset["filename"],mime="application/pdf",key=f"download_{key}",type="secondary")
+            st.download_button(f"Scarica {label}",data=data,file_name=asset["filename"],mime="application/pdf",key=f"download_{key}")
 
 def euro(value):
     return f"€ {value:,.2f}".replace(",","X").replace(".",",").replace("X",".")
