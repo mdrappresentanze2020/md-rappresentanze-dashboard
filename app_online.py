@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import io
+import os
 import re
 import json
 import base64
@@ -3629,9 +3630,10 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         net_price=float(r['price'])*factor
         line_total=float(r['qty'])*net_price; goods_net+=line_total
         data.append([r['code'],Paragraph(r['description'],styles['BodyText']),str(r['qty']),euro(net_price),euro(line_total)])
-    grand=goods_net+float(transport)+float(mif)
+    transport_value=goods_net*float(transport)/100.0
+    grand=goods_net+transport_value+float(mif)
     data.append(["","","","Totale prodotti",euro(goods_net)])
-    if float(transport)!=0: data.append(["","","","Trasporto",euro(float(transport))])
+    if float(transport)!=0: data.append(["","","",f"Trasporto {float(transport):.2f}%".replace(".",","),euro(transport_value)])
     if float(mif)!=0: data.append(["","","","Quota MIF",euro(float(mif))])
     data.append(["","","","TOTALE OFFERTA",euro(grand)])
     tab=Table(data,repeatRows=1,colWidths=[27*mm,78*mm,14*mm,28*mm,29*mm])
@@ -3674,7 +3676,7 @@ def user_offer_page(user):
         d1,d2,tr,mi=st.columns(4)
         discount1=d1.number_input("Sconto 1 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount1")
         discount2=d2.number_input("Sconto 2 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount2")
-        transport=tr.number_input("Trasporto (€)",min_value=0.0,value=0.0,step=10.0,key="offer_transport")
+        transport=tr.number_input("Trasporto (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_transport")
         mif=mi.number_input("Quota MIF (€)",min_value=0.0,value=0.0,step=1.0,key="offer_mif")
         factor=(1-float(discount1)/100.0)*(1-float(discount2)/100.0)
         view=pd.DataFrame(st.session_state.offer_cart)
@@ -3682,9 +3684,9 @@ def user_offer_page(user):
         view["Totale netto"]=view["Prezzo netto"]*view["qty"]
         display=view[["code","description","qty","Prezzo netto","Totale netto"]].rename(columns={"code":"Codice","description":"Descrizione","qty":"Quantità"})
         st.dataframe(display,use_container_width=True,hide_index=True)
-        goods_net=float(view["Totale netto"].sum()); grand=goods_net+float(transport)+float(mif)
+        goods_net=float(view["Totale netto"].sum()); transport_value=goods_net*float(transport)/100.0; grand=goods_net+transport_value+float(mif)
         m1,m2,m3=st.columns(3)
-        m1.metric("Totale prodotti netto",euro(goods_net)); m2.metric("Trasporto + MIF",euro(float(transport)+float(mif))); m3.metric("Totale offerta",euro(grand))
+        m1.metric("Totale prodotti netto",euro(goods_net)); m2.metric(f"Trasporto {float(transport):.2f}% + MIF".replace(".",","),euro(transport_value+float(mif))); m3.metric("Totale offerta",euro(grand))
         remove=st.selectbox("Rimuovi una riga",range(len(st.session_state.offer_cart)),format_func=lambda i:f"{st.session_state.offer_cart[i]['code']} - {st.session_state.offer_cart[i]['description']}",key="offer_remove_select")
         a,b=st.columns(2)
         if a.button("Rimuovi riga",key="offer_remove"):
