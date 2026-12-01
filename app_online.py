@@ -3408,6 +3408,106 @@ def availability_page(user):
             if rows:st.dataframe(light_table(pd.DataFrame(rows)),use_container_width=True,hide_index=True)
             if request.get('notes'):st.caption(f"Note: {request['notes']}")
 
+
+
+# --- News e comunicazioni commerciali ---
+def ensure_commercial_news_table():
+    try:
+        connection=db_connection()
+        with connection.session as session:
+            session.execute(text("""CREATE TABLE IF NOT EXISTS commercial_news(
+                id SERIAL PRIMARY KEY,
+                title TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'Comunicazione',
+                body TEXT NOT NULL,
+                target_customer TEXT NOT NULL DEFAULT 'ALL',
+                is_featured BOOLEAN NOT NULL DEFAULT FALSE,
+                expires_at DATE NULL,
+                created_by TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )"""))
+            session.commit()
+    except Exception as exc:
+        st.error(f"Impossibile inizializzare le News: {exc}")
+
+def commercial_news_page(user):
+    ensure_commercial_news_table()
+    is_portal_admin=user.get("role")=="admin"
+    st.title("News e comunicazioni")
+    st.caption("Eventi, nuovi prodotti e comunicazioni commerciali riservate agli Admin cliente.")
+
+    if is_portal_admin:
+        with st.expander("Pubblica una nuova comunicazione", expanded=False):
+            with st.form("commercial_news_form", clear_on_submit=True):
+                title=st.text_input("Titolo")
+                category=st.selectbox("Categoria",["Evento","Nuovo prodotto","Promozione","Comunicazione","Formazione"])
+                body=st.text_area("Testo della comunicazione",height=180)
+                customer_options={"Tutti gli Admin clienti":"ALL"}
+                customer_options.update({f"{name} · {code}":code for code,name in CLIENTS.items()})
+                target_label=st.selectbox("Destinatari",list(customer_options.keys()))
+                is_featured=st.checkbox("Metti in evidenza")
+                use_expiry=st.checkbox("Imposta una scadenza")
+                expires_at=st.date_input("Data di scadenza",key="news_expiry") if use_expiry else None
+                submitted=st.form_submit_button("Pubblica News",type="primary",use_container_width=True)
+            if submitted:
+                if not title.strip() or not body.strip():
+                    st.error("Inserisci sia il titolo sia il testo della comunicazione.")
+                else:
+                    try:
+                        with db_connection().session as session:
+                            session.execute(text("""INSERT INTO commercial_news(title,category,body,target_customer,is_featured,expires_at,created_by)
+                                VALUES(:title,:category,:body,:target,:featured,:expires,:created_by)"""),{
+                                "title":title.strip(),"category":category,"body":body.strip(),
+                                "target":customer_options[target_label],"featured":bool(is_featured),
+                                "expires":expires_at,"created_by":user.get("username","")})
+                            session.commit()
+                        st.success("News pubblicata correttamente.")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Pubblicazione non riuscita: {exc}")
+
+    customer_code=str(user.get("customer_code","")).strip().upper()
+    try:
+        with db_connection().session as session:
+            if is_portal_admin:
+                rows=session.execute(text("""SELECT id,title,category,body,target_customer,is_featured,expires_at,created_at
+                    FROM commercial_news ORDER BY is_featured DESC,created_at DESC""")).mappings().all()
+            else:
+                rows=session.execute(text("""SELECT id,title,category,body,target_customer,is_featured,expires_at,created_at
+                    FROM commercial_news
+                    WHERE (target_customer='ALL' OR target_customer=:code)
+                    AND (expires_at IS NULL OR expires_at>=CURRENT_DATE)
+                    ORDER BY is_featured DESC,created_at DESC"""),{"code":customer_code}).mappings().all()
+    except Exception as exc:
+        st.error(f"Impossibile caricare le News: {exc}")
+        return
+
+    if not rows:
+        st.info("Non ci sono comunicazioni disponibili.")
+        return
+
+    for row in rows:
+        badge="IN EVIDENZA · " if row.get("is_featured") else ""
+        created=row.get("created_at")
+        date_text=created.strftime("%d/%m/%Y") if hasattr(created,"strftime") else str(created or "")[:10]
+        st.markdown(f"### {badge}{row['title']}")
+        st.caption(f"{row['category']} · {date_text}")
+        st.write(row["body"])
+        if is_portal_admin:
+            target=row.get("target_customer") or "ALL"
+            target_text="Tutti gli Admin clienti" if target=="ALL" else f"Cliente {target}"
+            st.caption(f"Destinatari: {target_text}")
+            if st.button("Elimina",key=f"delete_news_{row['id']}"):
+                try:
+                    with db_connection().session as session:
+                        session.execute(text("DELETE FROM commercial_news WHERE id=:id"),{"id":row["id"]})
+                        session.commit()
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Eliminazione non riuscita: {exc}")
+        st.divider()
+
 def commercial_agreements_hub(user):
     st.title("Accordi commerciali")
     agreements={
@@ -3939,6 +4039,7 @@ with st.sidebar:
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
             "Ordini e logistica":["Disponibilità","Ordini Clienti","Conferme Ordine","DDT"],
             "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Aggiorna dati"],
+            "Commerciale":["Gestione News"],
             "Accordi commerciali":["Accordi commerciali"],
             "Amministrazione / Sistema":["Stato sincronizzazione Clivet","Gestione PDF conferme","Gestione listini USER","Test notifica Resend"],
         }
@@ -3946,6 +4047,7 @@ with st.sidebar:
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
             "Ordini e logistica":["Disponibilità","Offerte cliente","Conferme Ordine","DDT","Invia Ordine"],
+            "Commerciale":["News e comunicazioni"],
             "Accordi commerciali":["Accordi commerciali"],
         }
     st.markdown("**Menu**")
@@ -3992,6 +4094,7 @@ if page=="Aggiorna dati": upload_page();st.stop()
 if page=="Gestione clienti": client_management();st.stop()
 if page=="Target annuali": targets_page();st.stop()
 if page=="Gestione PDF conferme": order_pdfs_page();st.stop()
+if page in {"Gestione News","News e comunicazioni"}: commercial_news_page(user);st.stop()
 if page=="Riepilogo vantaggi": benefits_summary_page(user);st.stop()
 if page=="Accordi commerciali": commercial_agreements_hub(user);st.stop()
 if user.get("role")=="admin":
