@@ -3424,9 +3424,13 @@ def ensure_commercial_news_table():
                 is_featured BOOLEAN NOT NULL DEFAULT FALSE,
                 expires_at DATE NULL,
                 created_by TEXT,
+                pdf_name TEXT NULL,
+                pdf_content BYTEA NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )"""))
+            session.execute(text("ALTER TABLE commercial_news ADD COLUMN IF NOT EXISTS pdf_name TEXT NULL"))
+            session.execute(text("ALTER TABLE commercial_news ADD COLUMN IF NOT EXISTS pdf_content BYTEA NULL"))
             session.commit()
     except Exception as exc:
         st.error(f"Impossibile inizializzare le News: {exc}")
@@ -3443,6 +3447,7 @@ def commercial_news_page(user):
                 title=st.text_input("Titolo")
                 category=st.selectbox("Categoria",["Evento","Nuovo prodotto","Promozione","Comunicazione","Formazione"])
                 body=st.text_area("Testo della comunicazione",height=180)
+                pdf_file=st.file_uploader("Allega PDF (facoltativo)",type=["pdf"],key="news_pdf")
                 customer_options={"Tutti gli Admin clienti":"ALL"}
                 customer_options.update({f"{name} · {code}":code for code,name in CLIENTS.items()})
                 target_label=st.selectbox("Destinatari",list(customer_options.keys()))
@@ -3456,11 +3461,13 @@ def commercial_news_page(user):
                 else:
                     try:
                         with db_connection().session as session:
-                            session.execute(text("""INSERT INTO commercial_news(title,category,body,target_customer,is_featured,expires_at,created_by)
-                                VALUES(:title,:category,:body,:target,:featured,:expires,:created_by)"""),{
+                            session.execute(text("""INSERT INTO commercial_news(title,category,body,target_customer,is_featured,expires_at,created_by,pdf_name,pdf_content)
+                                VALUES(:title,:category,:body,:target,:featured,:expires,:created_by,:pdf_name,:pdf_content)"""),{
                                 "title":title.strip(),"category":category,"body":body.strip(),
                                 "target":customer_options[target_label],"featured":bool(is_featured),
-                                "expires":expires_at,"created_by":user.get("username","")})
+                                "expires":expires_at,"created_by":user.get("username",""),
+                                "pdf_name":pdf_file.name if pdf_file else None,
+                                "pdf_content":pdf_file.getvalue() if pdf_file else None})
                             session.commit()
                         st.success("News pubblicata correttamente.")
                         st.rerun()
@@ -3471,10 +3478,10 @@ def commercial_news_page(user):
     try:
         with db_connection().session as session:
             if is_portal_admin:
-                rows=session.execute(text("""SELECT id,title,category,body,target_customer,is_featured,expires_at,created_at
+                rows=session.execute(text("""SELECT id,title,category,body,target_customer,is_featured,expires_at,created_at,pdf_name,pdf_content
                     FROM commercial_news ORDER BY is_featured DESC,created_at DESC""")).mappings().all()
             else:
-                rows=session.execute(text("""SELECT id,title,category,body,target_customer,is_featured,expires_at,created_at
+                rows=session.execute(text("""SELECT id,title,category,body,target_customer,is_featured,expires_at,created_at,pdf_name,pdf_content
                     FROM commercial_news
                     WHERE (target_customer='ALL' OR target_customer=:code)
                     AND (expires_at IS NULL OR expires_at>=CURRENT_DATE)
@@ -3494,6 +3501,8 @@ def commercial_news_page(user):
         st.markdown(f"### {badge}{row['title']}")
         st.caption(f"{row['category']} · {date_text}")
         st.write(row["body"])
+        if row.get("pdf_content"):
+            st.download_button("Scarica PDF allegato",data=bytes(row["pdf_content"]),file_name=row.get("pdf_name") or "allegato.pdf",mime="application/pdf",key=f"news_pdf_{row['id']}")
         if is_portal_admin:
             target=row.get("target_customer") or "ALL"
             target_text="Tutti gli Admin clienti" if target=="ALL" else f"Cliente {target}"
@@ -4039,7 +4048,7 @@ with st.sidebar:
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
             "Ordini e logistica":["Disponibilità","Ordini Clienti","Conferme Ordine","DDT"],
             "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Aggiorna dati"],
-            "Commerciale":["Gestione News"],
+            "NEWS":["Gestione News"],
             "Accordi commerciali":["Accordi commerciali"],
             "Amministrazione / Sistema":["Stato sincronizzazione Clivet","Gestione PDF conferme","Gestione listini USER","Test notifica Resend"],
         }
@@ -4047,7 +4056,7 @@ with st.sidebar:
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
             "Ordini e logistica":["Disponibilità","Offerte cliente","Conferme Ordine","DDT","Invia Ordine"],
-            "Commerciale":["News e comunicazioni"],
+            "NEWS":["News e comunicazioni"],
             "Accordi commerciali":["Accordi commerciali"],
         }
     st.markdown("**Menu**")
