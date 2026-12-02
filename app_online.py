@@ -2959,6 +2959,36 @@ def customer_order_email(customer_code):
     customer_name=CLIENTS.get(customer_code,{}).get("name","").strip().upper()
     return next((email for name,email in CUSTOMER_ORDER_EMAILS_BY_NAME.items() if name in customer_name),"")
 
+
+def send_client_portal_alert(customer_code, alert_title):
+    """Invia una sola email di cortesia quando l'Admin genera un nuovo avviso per il cliente."""
+    settings=st.secrets.get("resend",{})
+    api_key=str(settings.get("api_key","")).strip()
+    sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
+    recipient=customer_order_email(customer_code)
+    if not api_key or not recipient:
+        return False,"Email cliente o configurazione Resend non disponibile."
+    customer_name=CLIENTS.get(customer_code,{}).get("name",customer_code)
+    payload={
+        "from":sender,
+        "to":[recipient],
+        "subject":"Nuovo avviso nel portale MD Rappresentanze",
+        "html":f"""<div style='font-family:Arial,sans-serif;color:#222;line-height:1.55'>
+        <h2 style='color:#087dac;margin-bottom:8px'>Nuovo avviso nel portale</h2>
+        <p>Buongiorno <b>{customer_name}</b>,</p>
+        <p>è disponibile un nuovo avviso nel portale MD Rappresentanze.</p>
+        <div style='background:#f4f9fc;border-left:4px solid #087dac;padding:12px 16px;margin:16px 0'><b>{alert_title}</b></div>
+        <p>Accedi al portale per visualizzare i dettagli e, quando richiesto, confermare o rispondere.</p>
+        <p>Cordiali saluti<br><b>MD Rappresentanze</b></p></div>"""
+    }
+    try:
+        req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode("utf-8"),headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json","User-Agent":"MD-Rappresentanze-Dashboard/1.0"},method="POST")
+        with urllib.request.urlopen(req,timeout=25) as response:
+            body=json.loads(response.read().decode("utf-8"))
+        return (True,body.get("id","")) if body.get("id") else (False,str(body))
+    except Exception as exc:
+        return False,f"{type(exc).__name__}: {exc}"
+
 def send_customer_order_receipt(customer_code,catalog,reference,filename):
     settings=st.secrets.get("resend",{})
     api_key=str(settings.get("api_key","")).strip()
@@ -3705,7 +3735,13 @@ def commercial_news_page(user):
                                 "pdf_name":pdf_file.name if pdf_file else None,
                                 "pdf_content":pdf_file.getvalue() if pdf_file else None})
                             session.commit()
-                        st.success("News pubblicata correttamente.")
+                        target_code=customer_options[target_label]
+                        news_targets=list(CLIENTS.keys()) if target_code=="ALL" else [target_code]
+                        news_key=hashlib.sha256(f"{title.strip()}|{body.strip()}|{user.get('username','')}".encode("utf-8")).hexdigest()[:20]
+                        for news_code in news_targets:
+                            create_portal_notification("news_cliente",news_code,"Nuova News",title.strip(),"News e comunicazioni",f"news_cliente:{news_code}:{news_key}")
+                            send_client_portal_alert(news_code,f"Nuova News: {title.strip()}")
+                        st.success("News pubblicata correttamente. Avviso portale ed email inviati ai clienti destinatari.")
                         st.rerun()
                     except Exception as exc:
                         st.error(f"Pubblicazione non riuscita: {exc}")
@@ -3838,7 +3874,11 @@ def appointment_requests_page(user):
             with db_connection().session as session:
                 session.execute(text("INSERT INTO customer_appointment_requests(customer_code,title,proposed_at,duration_minutes,notes,created_by) VALUES(:c,:t,:p,:d,:n,:u)"),{"c":labels[selected],"t":title.strip() or "Appuntamento commerciale","p":proposed,"d":int(duration),"n":notes.strip(),"u":user.get("username","")})
                 session.commit()
-            st.success("Richiesta appuntamento registrata.")
+            appt_code=labels[selected]
+            appt_detail=f"{title.strip() or 'Appuntamento commerciale'} · {proposed.strftime('%d/%m/%Y %H:%M')}"
+            create_portal_notification("appuntamento_cliente",appt_code,"Nuova richiesta appuntamento",appt_detail,"Richiesta appuntamento",f"appuntamento_cliente:{appt_code}:{proposed.isoformat()}:{title.strip()}")
+            send_client_portal_alert(appt_code,"Nuova richiesta appuntamento")
+            st.success("Richiesta appuntamento registrata e avviso inviato al cliente.")
             st.rerun()
         with db_connection().session as session:
             rows=session.execute(text("SELECT * FROM customer_appointment_requests ORDER BY created_at DESC")).mappings().all()
@@ -3882,12 +3922,34 @@ def appointment_requests_page(user):
             info=CLIENTS.get(code,{})
             name=info.get("name",code) if isinstance(info,dict) else str(info or code)
             summary.append({"Cliente":name,"Codice":code,"Oggetto":r.get("title") or "","Data":dt.strftime("%d/%m/%Y") if dt else "","Ora":dt.strftime("%H:%M") if dt else "","Durata":f"{r.get('duration_minutes',0)} min","Stato":str(r.get("status") or "Proposto")})
-        st.markdown("### Riepilogo richieste")
+        st.markdown("## Riepilogo richieste appuntamento")
         if summary:
-            st.dataframe(light_table(pd.DataFrame(summary)),use_container_width=True,hide_index=True)
+            status_map={
+                "Proposto":("#ff754f","PROPOSTO"),
+                "Confermato":("#42c98a","CONFERMATO"),
+                "Modifica proposta dal cliente":("#3975d5","MODIFICA CLIENTE"),
+                "Rifiutato":("#c93e4f","RIFIUTATO"),
+            }
+            table_rows=[]
+            for item in summary:
+                color,label=status_map.get(item["Stato"],("#6b7280",str(item["Stato"]).upper()))
+                table_rows.append("<tr>"+f"<td>{item['Cliente']}</td>"+f"<td>{item['Oggetto']}</td>"+f"<td>{item['Data']}</td>"+f"<td>{item['Ora']}</td>"+f"<td><span class='appt-dot' style='background:{color}'></span>{label}</td>"+"</tr>")
+            st.markdown("""
+            <style>
+            .appt-summary-wrap{border:1px solid #d9dde2;border-radius:26px;overflow:hidden;background:#fff;margin:12px 0 18px}
+            .appt-summary-table{width:100%;border-collapse:collapse;font-family:Aptos,'Segoe UI',Arial,sans-serif;font-size:17px}
+            .appt-summary-table th{font-weight:700;text-align:left;background:#fff;color:#2d2d2d;padding:15px 20px;border-right:1px solid #d9dde2;border-bottom:1px solid #d9dde2}
+            .appt-summary-table td{padding:13px 20px;color:#3b3b3b;border-right:1px solid #d9dde2;border-bottom:1px solid #d9dde2;vertical-align:middle}
+            .appt-summary-table th:last-child,.appt-summary-table td:last-child{border-right:none}
+            .appt-summary-table tr:last-child td{border-bottom:none}
+            .appt-dot{display:inline-block;width:19px;height:19px;border-radius:50%;margin-right:10px;vertical-align:-3px;box-shadow:inset 0 0 5px rgba(255,255,255,.55)}
+            @media(max-width:700px){.appt-summary-table{font-size:13px}.appt-summary-table th,.appt-summary-table td{padding:10px 8px}.appt-dot{width:14px;height:14px;margin-right:5px}}
+            </style>
+            """,unsafe_allow_html=True)
+            rows_html="".join(table_rows)
+            st.markdown(f"""<div class="appt-summary-wrap"><table class="appt-summary-table"><thead><tr><th>Cliente</th><th>Oggetto</th><th>Data</th><th>Ora</th><th>Stato</th></tr></thead><tbody>{rows_html}</tbody></table></div>""",unsafe_allow_html=True)
         else:
             st.info("Nessuna richiesta corrisponde ai filtri selezionati.")
-        st.caption("Per l'Admin la vista termina qui: usa i filtri per avere subito la situazione complessiva degli appuntamenti.")
         return
 
     # Vista Cliente: mantiene il calendario dettagliato approvato.
