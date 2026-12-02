@@ -6,6 +6,7 @@ import os
 import re
 import json
 import base64
+import calendar
 import urllib.parse
 import urllib.request
 import time
@@ -3757,43 +3758,130 @@ def appointment_requests_page(user):
     is_admin=user.get("role")=="admin"
     st.title("Richiesta appuntamento")
     st.caption("Proposte di appuntamento tra MD Rappresentanze e gli Admin clienti.")
+
     if is_admin:
         labels={f"{info['name']} · {code}":code for code,info in CLIENTS.items()}
         with st.form("appointment_admin_form",clear_on_submit=True):
             selected=st.selectbox("Cliente",list(labels.keys()))
             title=st.text_input("Oggetto",value="Appuntamento commerciale")
-            day=st.date_input("Data proposta"); tm=st.time_input("Ora proposta")
+            day=st.date_input("Data proposta")
+            tm=st.time_input("Ora proposta")
             duration=st.number_input("Durata (minuti)",min_value=15,max_value=240,value=60,step=15)
             notes=st.text_area("Note")
             submit=st.form_submit_button("Invia richiesta",type="primary")
         if submit:
             proposed=datetime.combine(day,tm)
             with db_connection().session as session:
-                session.execute(text("INSERT INTO customer_appointment_requests(customer_code,title,proposed_at,duration_minutes,notes,created_by) VALUES(:c,:t,:p,:d,:n,:u)"),{"c":labels[selected],"t":title.strip() or "Appuntamento commerciale","p":proposed,"d":int(duration),"n":notes.strip(),"u":user.get("username","")}); session.commit()
-            st.success("Richiesta appuntamento registrata."); st.rerun()
+                session.execute(text("INSERT INTO customer_appointment_requests(customer_code,title,proposed_at,duration_minutes,notes,created_by) VALUES(:c,:t,:p,:d,:n,:u)"),{"c":labels[selected],"t":title.strip() or "Appuntamento commerciale","p":proposed,"d":int(duration),"n":notes.strip(),"u":user.get("username","")})
+                session.commit()
+            st.success("Richiesta appuntamento registrata.")
+            st.rerun()
         with db_connection().session as session:
             rows=session.execute(text("SELECT * FROM customer_appointment_requests ORDER BY created_at DESC")).mappings().all()
     else:
         code=str(user.get("customer_code","")).strip().upper()
         with db_connection().session as session:
             rows=session.execute(text("SELECT * FROM customer_appointment_requests WHERE customer_code=:c ORDER BY created_at DESC"),{"c":code}).mappings().all()
-    if not rows: st.info("Nessuna richiesta appuntamento."); return
+
+    if not rows:
+        st.info("Nessuna richiesta appuntamento.")
+        return
+
+    month_names=["","Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno","Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre"]
+    status_colors={"Proposto":"#f28c45","Confermato":"#2e9d64","Modifica proposta dal cliente":"#087dac","Rifiutato":"#c93e4f"}
+
     for r in rows:
         proposed=r.get("customer_proposed_at") or r.get("proposed_at")
-        st.markdown(f"### {r['title']}"); st.write(f"Data e ora: **{proposed.strftime('%d/%m/%Y %H:%M') if hasattr(proposed,'strftime') else proposed}** · Durata: {r['duration_minutes']} min")
-        st.caption(f"Stato: {r['status']}")
-        if r.get("notes"): st.write(r["notes"])
-        if not is_admin and r.get("status") not in {"Confermato","Rifiutato"}:
+        if not hasattr(proposed,"strftime"):
+            try: proposed=datetime.fromisoformat(str(proposed))
+            except Exception: proposed=None
+        status=str(r.get("status") or "Proposto")
+        status_color=status_colors.get(status,"#6b7280")
+        customer_code=str(r.get("customer_code") or "").strip().upper()
+        customer_info=CLIENTS.get(customer_code,{})
+        customer_name=customer_info.get("name",customer_code) if isinstance(customer_info,dict) else str(customer_info or customer_code)
+
+        st.markdown(f"### {r['title']}")
+        if is_admin:
+            st.markdown(
+                f"""<div style="display:flex;flex-wrap:wrap;gap:12px;margin:4px 0 14px">
+                <div style="background:#eef8fc;border-left:5px solid #087dac;border-radius:8px;padding:10px 16px;min-width:260px">
+                    <div style="font-size:12px;color:#667085;text-transform:uppercase;font-weight:700">Cliente destinatario</div>
+                    <div style="font-size:18px;font-weight:800;color:#17212b">{html.escape(customer_name)}</div>
+                    <div style="font-size:13px;color:#667085">Codice {html.escape(customer_code)}</div>
+                </div>
+                <div style="background:#fff;border:1px solid {status_color};border-radius:8px;padding:10px 16px;min-width:210px">
+                    <div style="font-size:12px;color:#667085;text-transform:uppercase;font-weight:700">Stato richiesta</div>
+                    <div style="display:inline-block;margin-top:5px;background:{status_color};color:white;padding:5px 12px;border-radius:999px;font-weight:800">{html.escape(status)}</div>
+                </div></div>""",
+                unsafe_allow_html=True,
+            )
+
+        if proposed:
+            cal=calendar.Calendar(firstweekday=0)
+            weeks=cal.monthdayscalendar(proposed.year,proposed.month)
+            day_cells=[]
+            for week in weeks:
+                cells=[]
+                for d in week:
+                    if d==0:
+                        cells.append('<div class="cal-empty"></div>')
+                    elif d==proposed.day:
+                        cells.append(f'<div class="cal-day selected"><span>{d}</span><b>{proposed.strftime("%H:%M")}</b></div>')
+                    else:
+                        cells.append(f'<div class="cal-day"><span>{d}</span></div>')
+                day_cells.append("".join(cells))
+            calendar_html=f"""
+            <style>
+            .appt-calendar{{max-width:760px;background:#fff;border:1px solid #d8dee5;border-radius:14px;padding:18px;box-shadow:0 4px 14px rgba(8,125,172,.08);margin:8px 0 16px}}
+            .cal-head{{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}}
+            .cal-month{{font-size:22px;font-weight:900;color:#17212b}}
+            .cal-time{{background:#087dac;color:#fff;padding:7px 12px;border-radius:8px;font-weight:800}}
+            .cal-grid{{display:grid;grid-template-columns:repeat(7,1fr);gap:7px}}
+            .cal-weekday{{text-align:center;font-size:12px;font-weight:800;color:#667085;padding:5px}}
+            .cal-day,.cal-empty{{min-height:62px;border-radius:9px;padding:7px;border:1px solid #edf0f2;background:#fafbfc}}
+            .cal-day span{{font-weight:700;color:#344054}}
+            .cal-day.selected{{background:linear-gradient(135deg,#ffc96b,#f28c45);border:2px solid #d66b24;box-shadow:0 4px 10px rgba(242,140,69,.28);display:flex;flex-direction:column;justify-content:space-between}}
+            .cal-day.selected span{{font-size:20px;color:#17212b}}
+            .cal-day.selected b{{font-size:16px;color:#17212b}}
+            .cal-footer{{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;color:#344054}}
+            .cal-chip{{background:#eef8fc;border:1px solid #b9dff2;border-radius:999px;padding:6px 11px;font-weight:700}}
+            @media(max-width:600px){{.appt-calendar{{padding:10px}}.cal-grid{{gap:3px}}.cal-day,.cal-empty{{min-height:48px;padding:4px}}.cal-day.selected b{{font-size:12px}}}}
+            </style>
+            <div class="appt-calendar">
+              <div class="cal-head"><div class="cal-month">{month_names[proposed.month]} {proposed.year}</div><div class="cal-time">{proposed.strftime('%H:%M')}</div></div>
+              <div class="cal-grid">
+                {''.join(f'<div class="cal-weekday">{x}</div>' for x in ['Lun','Mar','Mer','Gio','Ven','Sab','Dom'])}
+                {''.join(day_cells)}
+              </div>
+              <div class="cal-footer"><div class="cal-chip">Data proposta: {proposed.strftime('%d/%m/%Y')}</div><div class="cal-chip">Durata: {r['duration_minutes']} min</div></div>
+            </div>"""
+            st.markdown(calendar_html,unsafe_allow_html=True)
+        else:
+            st.warning("Data proposta non disponibile.")
+
+        if not is_admin:
+            st.markdown(f"<div style='margin:5px 0 14px'><span style='background:{status_color};color:white;padding:6px 13px;border-radius:999px;font-weight:800'>Stato: {html.escape(status)}</span></div>",unsafe_allow_html=True)
+        if r.get("notes"):
+            st.info(str(r["notes"]))
+        if r.get("customer_notes"):
+            st.caption(f"Nota del cliente: {r['customer_notes']}")
+
+        if not is_admin and status not in {"Confermato","Rifiutato"} and proposed:
             c1,c2=st.columns(2)
-            if c1.button("Conferma",type="primary",key=f"confirm_appt_{r['id']}"):
+            if c1.button("Conferma appuntamento",type="primary",key=f"confirm_appt_{r['id']}",use_container_width=True):
                 with db_connection().session as session:
-                    session.execute(text("UPDATE customer_appointment_requests SET status='Confermato',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]}); session.commit()
+                    session.execute(text("UPDATE customer_appointment_requests SET status='Confermato',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]})
+                    session.commit()
                 st.rerun()
-            with c2.expander("Proponi modifica"):
-                nd=st.date_input("Nuova data",value=proposed.date(),key=f"appt_date_{r['id']}"); nt=st.time_input("Nuova ora",value=proposed.time(),key=f"appt_time_{r['id']}"); nn=st.text_area("Nota",key=f"appt_note_{r['id']}")
-                if st.button("Invia proposta",key=f"appt_modify_{r['id']}"):
+            with c2.expander("Proponi altra data/orario"):
+                nd=st.date_input("Nuova data",value=proposed.date(),key=f"appt_date_{r['id']}")
+                nt=st.time_input("Nuova ora",value=proposed.time(),key=f"appt_time_{r['id']}")
+                nn=st.text_area("Nota",key=f"appt_note_{r['id']}")
+                if st.button("Invia nuova proposta",key=f"appt_modify_{r['id']}",use_container_width=True):
                     with db_connection().session as session:
-                        session.execute(text("UPDATE customer_appointment_requests SET customer_proposed_at=:p,customer_notes=:n,status='Modifica proposta dal cliente',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"p":datetime.combine(nd,nt),"n":nn.strip(),"id":r["id"]}); session.commit()
+                        session.execute(text("UPDATE customer_appointment_requests SET customer_proposed_at=:p,customer_notes=:n,status='Modifica proposta dal cliente',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"p":datetime.combine(nd,nt),"n":nn.strip(),"id":r["id"]})
+                        session.commit()
                     st.rerun()
         st.divider()
 
