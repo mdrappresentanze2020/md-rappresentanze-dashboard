@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import html
 import io
 import os
 import re
@@ -3572,6 +3573,40 @@ def ensure_commercial_news_table():
     except Exception as exc:
         st.error(f"Impossibile inizializzare le News: {exc}")
 
+def send_event_confirmation_resend(event_title, recipients, subject, message):
+    settings=st.secrets.get("resend",{})
+    api_key=str(settings.get("api_key","")).strip()
+    sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
+    admin_recipient=str(settings.get("recipient","mdrappresentanze2020@gmail.com")).strip()
+    clean_recipients=sorted({str(x).strip().lower() for x in recipients if str(x).strip()})
+    if not api_key:return False,"API key Resend assente nei Secrets di Streamlit."
+    if not clean_recipients:return False,"Nessun destinatario selezionato."
+    logo_html="<div style='font-weight:700;color:#087dac'>MD Rappresentanze</div>"
+    try:
+        logo_path=app_asset("logo_md.png")
+        if os.path.exists(logo_path):
+            logo_b64=base64.b64encode(open(logo_path,"rb").read()).decode("ascii")
+            logo_html=f"<img src='data:image/png;base64,{logo_b64}' alt='MD Rappresentanze' style='display:block;max-width:210px;height:auto;margin-top:8px'>"
+    except Exception:
+        pass
+    safe_message="<br>".join(html.escape(str(message)).splitlines())
+    email_html=(
+        "<div style='font-family:Arial,sans-serif;color:#222;line-height:1.55'>"
+        f"<p>{safe_message}</p>"
+        "<p style='margin-top:24px'>Cordiali saluti<br><strong>Maurizio D'Alessandro</strong></p>"
+        f"{logo_html}</div>"
+    )
+    payload={"from":sender,"to":[admin_recipient or clean_recipients[0]],"bcc":clean_recipients,"subject":subject.strip() or f"Conferma partecipazione - {event_title}","html":email_html}
+    try:
+        req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode("utf-8"),headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json","User-Agent":"MD-Rappresentanze-Dashboard/1.0"},method="POST")
+        with urllib.request.urlopen(req,timeout=25) as response:body=json.loads(response.read().decode("utf-8"))
+        return (True,body.get("id","")) if body.get("id") else (False,str(body))
+    except urllib.error.HTTPError as exc:
+        try:detail=exc.read().decode("utf-8")
+        except Exception:detail=str(exc)
+        return False,f"Resend HTTP {exc.code}: {detail}"
+    except Exception as exc:return False,f"{type(exc).__name__}: {exc}"
+
 def commercial_news_page(user):
     ensure_commercial_news_table()
     is_portal_admin=user.get("role")=="admin"
@@ -3659,6 +3694,40 @@ def commercial_news_page(user):
                             session.commit()
                         st.success("Partecipante registrato."); st.rerun()
             except Exception as exc: st.error(f"Gestione partecipanti non disponibile: {exc}")
+        if is_portal_admin and row.get("category")=="Evento":
+            st.markdown("### Partecipanti iscritti")
+            try:
+                with db_connection().session as session:
+                    admin_participants=session.execute(text("""SELECT id,customer_code,first_name,last_name,email,intolerances,created_at
+                        FROM commercial_event_participants WHERE news_id=:n ORDER BY customer_code,last_name,first_name,id"""),{"n":row["id"]}).mappings().all()
+                if not admin_participants:
+                    st.info("Nessun partecipante ancora registrato per questo evento.")
+                else:
+                    participant_rows=[]
+                    for p in admin_participants:
+                        customer_info=CLIENTS.get(p["customer_code"],{})
+                        customer_name=customer_info.get("name",p["customer_code"]) if isinstance(customer_info,dict) else str(customer_info)
+                        participant_rows.append({"ID":p["id"],"Cliente":customer_name,"Codice cliente":p["customer_code"],"Nome":p["first_name"],"Cognome":p["last_name"],"Email":p["email"],"Intolleranze":p.get("intolerances") or "","Data iscrizione":p.get("created_at")})
+                    participants_df=pd.DataFrame(participant_rows)
+                    st.metric("Totale partecipanti",len(participants_df))
+                    st.dataframe(light_table(participants_df.drop(columns=["ID"])),use_container_width=True,hide_index=True)
+                    excel_buffer=io.BytesIO()
+                    with pd.ExcelWriter(excel_buffer,engine="openpyxl") as writer:participants_df.drop(columns=["ID"]).to_excel(writer,index=False,sheet_name="Partecipanti")
+                    st.download_button("Esporta partecipanti in Excel",data=excel_buffer.getvalue(),file_name=f"partecipanti_{re.sub(r'[^A-Za-z0-9_-]+','_',row['title']).strip('_')}.xlsx",mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key=f"export_participants_{row['id']}")
+                    labels={int(p["ID"]):f"{p['Cognome']} {p['Nome']} - {p['Cliente']} - {p['Email']}" for p in participant_rows}
+                    selected_ids=st.multiselect("Destinatari della conferma",options=list(labels.keys()),default=list(labels.keys()),format_func=lambda x:labels[x],key=f"event_mail_recipients_{row['id']}")
+                    with st.expander("Prepara email massiva di conferma",expanded=False):
+                        mail_subject=st.text_input("Oggetto",value=f"Conferma partecipazione - {row['title']}",key=f"event_mail_subject_{row['id']}")
+                        default_message=f"Buongiorno,\n\nconfermiamo la registrazione all'evento {row['title']}.\n\nGrazie per aver aderito all'iniziativa.\n\nNei prossimi giorni seguiranno eventuali ulteriori informazioni relative all'organizzazione dell'evento."
+                        mail_message=st.text_area("Testo della mail",value=default_message,height=220,key=f"event_mail_body_{row['id']}")
+                        st.caption("Gli indirizzi saranno inseriti in CCN. La firma con Maurizio D'Alessandro e il logo MD viene aggiunta automaticamente.")
+                        if st.button("Invia conferma ai partecipanti selezionati",type="primary",key=f"send_event_mail_{row['id']}"):
+                            selected_emails=[p["Email"] for p in participant_rows if int(p["ID"]) in selected_ids]
+                            sent,result=send_event_confirmation_resend(row["title"],selected_emails,mail_subject,mail_message)
+                            if sent:st.success(f"Email di conferma inviata a {len(set(selected_emails))} destinatari. ID invio: {result}")
+                            else:st.error(f"Invio non riuscito: {result}")
+            except Exception as exc:
+                st.error(f"Impossibile caricare i partecipanti: {exc}")
         if is_portal_admin:
             target=row.get("target_customer") or "ALL"
             target_text="Tutti gli Admin clienti" if target=="ALL" else f"Cliente {target}"
