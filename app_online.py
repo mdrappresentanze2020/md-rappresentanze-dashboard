@@ -3050,6 +3050,55 @@ def send_new_order_resend(customer_code,catalog,reference,notes,filename):
     except Exception as exc:
         return False,f"{type(exc).__name__}: {exc}"
 
+
+def ensure_portal_notifications_table():
+    try:
+        with db_connection().session as session:
+            session.execute(text("""CREATE TABLE IF NOT EXISTS portal_notifications(
+                id SERIAL PRIMARY KEY,kind TEXT NOT NULL,customer_code TEXT,title TEXT NOT NULL,detail TEXT,
+                target_page TEXT,source_key TEXT UNIQUE,is_read BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,read_at TIMESTAMP NULL)"""))
+            session.commit()
+    except Exception:
+        pass
+
+def create_portal_notification(kind,customer_code,title,detail,target_page,source_key):
+    ensure_portal_notifications_table()
+    try:
+        with db_connection().session as session:
+            session.execute(text("""INSERT INTO portal_notifications(kind,customer_code,title,detail,target_page,source_key,is_read)
+                VALUES(:k,:c,:t,:d,:p,:s,FALSE)
+                ON CONFLICT(source_key) DO UPDATE SET title=:t,detail=:d,target_page=:p,is_read=FALSE,created_at=CURRENT_TIMESTAMP,read_at=NULL"""),
+                {"k":kind,"c":customer_code,"t":title,"d":detail,"p":target_page,"s":source_key})
+            session.commit()
+    except Exception:
+        pass
+
+def admin_notifications_page():
+    ensure_portal_notifications_table()
+    st.title("Notifiche")
+    with db_connection().session as session:
+        rows=session.execute(text("SELECT * FROM portal_notifications ORDER BY is_read ASC,created_at DESC LIMIT 200")).mappings().all()
+    if not rows: st.info("Nessuna notifica."); return
+    for r in rows:
+        code=str(r.get("customer_code") or "").strip().upper(); info=CLIENTS.get(code,{})
+        client=info.get("name",code) if isinstance(info,dict) else str(info or code)
+        prefix="🔔" if not r.get("is_read") else "✓"
+        st.markdown(f"### {prefix} {r['title']}")
+        st.caption(f"{client} · {r.get('created_at')}")
+        if r.get("detail"): st.write(r["detail"])
+        c1,c2=st.columns([1,1])
+        if c1.button("Apri",key=f"notif_open_{r['id']}"):
+            with db_connection().session as session:
+                session.execute(text("UPDATE portal_notifications SET is_read=TRUE,read_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]}); session.commit()
+            if r.get("target_page"): st.session_state["sidebar_selected_page"]=r["target_page"]
+            st.rerun()
+        if not r.get("is_read") and c2.button("Segna come letta",key=f"notif_read_{r['id']}"):
+            with db_connection().session as session:
+                session.execute(text("UPDATE portal_notifications SET is_read=TRUE,read_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]}); session.commit()
+            st.rerun()
+        st.divider()
+
 def send_order_page(user):
     is_admin=user.get('role')=='admin'
     code=str(user.get('customer_code') or user.get('code') or '').strip().upper()
@@ -3073,6 +3122,7 @@ def send_order_page(user):
         if not uploaded: st.error('Seleziona un file PDF.')
         else:
             save_customer_pdf_order(code,reference.strip(),notes.strip(),catalog,uploaded.name,uploaded.getvalue())
+            create_portal_notification('ordine',code,'Nuovo ordine cliente',reference.strip() or uploaded.name,'Ordini Clienti',f"ordine:{code}:{uploaded.name}:{reference.strip()}")
             sent,email_result=send_new_order_resend(code,catalog,reference.strip(),notes.strip(),uploaded.name)
             customer_sent,customer_result=send_customer_order_receipt(code,catalog,reference.strip(),uploaded.name)
             customer_email=customer_order_email(code)
@@ -3693,6 +3743,7 @@ def commercial_news_page(user):
                         with db_connection().session as session:
                             session.execute(text("INSERT INTO commercial_event_participants(news_id,customer_code,first_name,last_name,email,intolerances) VALUES(:n,:c,:f,:l,:e,:i)"),{"n":row["id"],"c":customer_code,"f":first.strip(),"l":last.strip(),"e":email.strip(),"i":intolerances.strip()})
                             session.commit()
+                        create_portal_notification("evento",customer_code,"Nuova risposta evento",f"{first.strip()} {last.strip()} - {email.strip()}","Gestione News",f"evento:{row['id']}:{customer_code}:{email.strip().lower()}")
                         st.success("Partecipante registrato."); st.rerun()
             except Exception as exc: st.error(f"Gestione partecipanti non disponibile: {exc}")
         if is_portal_admin and row.get("category")=="Evento":
@@ -3818,42 +3869,12 @@ def appointment_requests_page(user):
             info=CLIENTS.get(code,{})
             name=info.get("name",code) if isinstance(info,dict) else str(info or code)
             summary.append({"Cliente":name,"Codice":code,"Oggetto":r.get("title") or "","Data":dt.strftime("%d/%m/%Y") if dt else "","Ora":dt.strftime("%H:%M") if dt else "","Durata":f"{r.get('duration_minutes',0)} min","Stato":str(r.get("status") or "Proposto")})
-        st.markdown("## Riepilogo richieste appuntamento")
+        st.markdown("### Riepilogo richieste")
         if summary:
-            status_map={
-                "Proposto":("#ff754f","PROPOSTO"),
-                "Confermato":("#42c98a","CONFERMATO"),
-                "Modifica proposta dal cliente":("#3975d5","MODIFICA CLIENTE"),
-                "Rifiutato":("#c93e4f","RIFIUTATO"),
-            }
-            table_rows=[]
-            for item in summary:
-                color,label=status_map.get(item["Stato"],("#6b7280",str(item["Stato"]).upper()))
-                table_rows.append(
-                    "<tr>"
-                    f"<td>{item['Cliente']}</td>"
-                    f"<td>{item['Oggetto']}</td>"
-                    f"<td>{item['Data']}</td>"
-                    f"<td>{item['Ora']}</td>"
-                    f"<td><span class='appt-dot' style='background:{color}'></span>{label}</td>"
-                    "</tr>"
-                )
-            st.markdown("""
-            <style>
-            .appt-summary-wrap{border:1px solid #d9dde2;border-radius:26px;overflow:hidden;background:#fff;margin:12px 0 18px}
-            .appt-summary-table{width:100%;border-collapse:collapse;font-family:Aptos,'Segoe UI',Arial,sans-serif;font-size:17px}
-            .appt-summary-table th{font-weight:700;text-align:left;background:#fff;color:#2d2d2d;padding:15px 20px;border-right:1px solid #d9dde2;border-bottom:1px solid #d9dde2}
-            .appt-summary-table td{padding:13px 20px;color:#3b3b3b;border-right:1px solid #d9dde2;border-bottom:1px solid #d9dde2;vertical-align:middle}
-            .appt-summary-table th:last-child,.appt-summary-table td:last-child{border-right:none}
-            .appt-summary-table tr:last-child td{border-bottom:none}
-            .appt-dot{display:inline-block;width:19px;height:19px;border-radius:50%;margin-right:10px;vertical-align:-3px;box-shadow:inset 0 0 5px rgba(255,255,255,.55)}
-            @media(max-width:700px){.appt-summary-table{font-size:13px}.appt-summary-table th,.appt-summary-table td{padding:10px 8px}.appt-dot{width:14px;height:14px;margin-right:5px}}
-            </style>
-            """,unsafe_allow_html=True)
-            rows_html="".join(table_rows)
-            st.markdown(f"""<div class="appt-summary-wrap"><table class="appt-summary-table"><thead><tr><th>Cliente</th><th>Oggetto</th><th>Data</th><th>Ora</th><th>Stato</th></tr></thead><tbody>{rows_html}</tbody></table></div>""",unsafe_allow_html=True)
+            st.dataframe(light_table(pd.DataFrame(summary)),use_container_width=True,hide_index=True)
         else:
             st.info("Nessuna richiesta corrisponde ai filtri selezionati.")
+        st.caption("Per l'Admin la vista termina qui: usa i filtri per avere subito la situazione complessiva degli appuntamenti.")
         return
 
     # Vista Cliente: mantiene il calendario dettagliato approvato.
@@ -3940,6 +3961,7 @@ def appointment_requests_page(user):
                 with db_connection().session as session:
                     session.execute(text("UPDATE customer_appointment_requests SET status='Confermato',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]})
                     session.commit()
+                create_portal_notification('appuntamento',customer_code,'Appuntamento confermato',r.get('title') or 'Appuntamento','Richiesta appuntamento',f"appuntamento:{r['id']}:confermato")
                 st.rerun()
             with c2.expander("Proponi altra data/orario"):
                 nd=st.date_input("Nuova data",value=proposed.date(),key=f"appt_date_{r['id']}")
@@ -3949,6 +3971,7 @@ def appointment_requests_page(user):
                     with db_connection().session as session:
                         session.execute(text("UPDATE customer_appointment_requests SET customer_proposed_at=:p,customer_notes=:n,status='Modifica proposta dal cliente',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"p":datetime.combine(nd,nt),"n":nn.strip(),"id":r["id"]})
                         session.commit()
+                    create_portal_notification('appuntamento',customer_code,'Modifica appuntamento proposta dal cliente',r.get('title') or 'Appuntamento','Richiesta appuntamento',f"appuntamento:{r['id']}:modifica")
                     st.rerun()
         st.divider()
 
@@ -4467,6 +4490,15 @@ user=st.session_state.user
 with st.sidebar:
     st.image("logo_md.png",use_container_width=True)
     st.write(f"Utente: **{user['username']}**")
+    if user.get("role")=="admin":
+        ensure_portal_notifications_table()
+        try:
+            with db_connection().session as session:
+                unread=int(session.execute(text("SELECT COUNT(*) FROM portal_notifications WHERE is_read=FALSE")).scalar() or 0)
+        except Exception: unread=0
+        if st.button(f"🔔 Notifiche ({unread})",use_container_width=True,key="admin_notifications_bell"):
+            st.session_state["sidebar_selected_page"]="Notifiche"
+            st.rerun()
     if st.button("Aggiorna", type="primary", use_container_width=True, key="refresh_dashboard"):
         st.rerun()
     if st.button("Esci", key="logout_dashboard"):
@@ -4532,6 +4564,7 @@ if page=="Crea offerta": user_offer_page(user);st.stop()
 if page=="Disponibilità": availability_page(user);st.stop()
 if page=="Invia Ordine": send_order_page(user);st.stop()
 if page=="Ordini Clienti": send_order_page(user);st.stop()
+if page=="Notifiche": admin_notifications_page();st.stop()
 if page=="Codici Ordine": admin_orders_control_page();st.stop()
 if page=="Gestione listini ordini": price_lists_admin_page();st.stop()
 if page=="Test notifica Resend": test_resend_page();st.stop()
