@@ -2345,7 +2345,42 @@ def edge_evo_qty_for_discount(discount):
     return 1
 
 def benefits_summary_page(user):
+    st.markdown("""
+    <style>
+    @media print {
+        [data-testid="stSidebar"],
+        [data-testid="stSidebarCollapsedControl"],
+        [data-testid="stHeader"],
+        [data-testid="stToolbar"],
+        [data-testid="stDecoration"],
+        .stAppDeployButton,
+        div[data-testid="stButton"],
+        button,
+        footer { display: none !important; }
+        [data-testid="stAppViewContainer"],
+        [data-testid="stMain"],
+        [data-testid="stMainBlockContainer"],
+        .main, .block-container {
+            margin: 0 !important;
+            padding: 8mm !important;
+            max-width: 100% !important;
+            width: 100% !important;
+        }
+        html, body, .stApp { background: #ffffff !important; }
+        * { color: #000000 !important; box-shadow: none !important; }
+        [data-testid="stDataFrame"] { break-inside: avoid; page-break-inside: avoid; }
+        h1, h2, h3 { break-after: avoid; page-break-after: avoid; }
+    }
+    </style>
+    """, unsafe_allow_html=True)
     st.title("Riepilogo vantaggi e simulazione premi")
+    components.html("""
+        <div style="display:flex;justify-content:flex-end;margin:0 0 10px 0;">
+          <button onclick="window.parent.print()" style="background:#087dac;color:white;border:0;border-radius:7px;padding:10px 18px;font-weight:700;cursor:pointer;">
+            Stampa riepilogo
+          </button>
+        </div>
+    """, height=58)
     is_admin=user.get("role")=="admin"
     if is_admin:
         labels={f"{info['name']} · {code}":code for code,info in CLIENTS.items()}
