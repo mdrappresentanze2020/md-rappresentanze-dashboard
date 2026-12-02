@@ -3975,6 +3975,80 @@ def appointment_requests_page(user):
                     st.rerun()
         st.divider()
 
+
+def build_agreement_order_pdf(customer_name, customer_code, agreement_name, rows):
+    """Crea un modello ordine PDF coordinato con lo stile delle Offerte."""
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.units import mm
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, PageBreak
+    except ModuleNotFoundError:
+        return None
+    buf=io.BytesIO(); styles=getSampleStyleSheet(); blue=colors.HexColor('#0084bb'); pale=colors.HexColor('#cceaf6')
+    doc=SimpleDocTemplate(buf,pagesize=A4,rightMargin=12*mm,leftMargin=12*mm,topMargin=10*mm,bottomMargin=12*mm)
+    story=[]
+    logo=app_asset('logo_md.png'); brand=Image(logo,width=58*mm,height=22*mm,kind='proportional') if os.path.exists(logo) else Paragraph('<b>MD Rappresentanze</b>',styles['Heading2'])
+    cp=app_asset('logo_clivet_bianco.png'); mp=app_asset('logo_mbt_climate.png')
+    cl=Image(cp,width=48*mm,height=12*mm,kind='proportional') if os.path.exists(cp) else Paragraph('<b>CLIVET</b>',styles['Heading2'])
+    mb=Image(mp,width=48*mm,height=10*mm,kind='proportional') if os.path.exists(mp) else Paragraph('<b>MBT Climate</b>',styles['Heading2'])
+    top=Table([[cl,mb]],colWidths=[92*mm,92*mm]); top.setStyle(TableStyle([('ALIGN',(0,0),(0,0),'LEFT'),('ALIGN',(1,0),(1,0),'RIGHT'),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(top); story.append(Spacer(1,5*mm))
+    hero_candidates=[app_asset(OFFER_HERO_FILE),app_asset('a_wide_cinematic_architectural_exterior_b61f5126b5.png')]; hp=next((p for p in hero_candidates if os.path.exists(p)),None)
+    story.append(Image(hp,width=186*mm,height=82*mm) if hp else Spacer(1,82*mm)); story.append(Spacer(1,7*mm)); story.append(brand); story.append(Spacer(1,8*mm))
+    safe=str(customer_name or customer_code).replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
+    info=Table([[Paragraph('<font color="#0084bb"><b>Riferimento Agenzia</b></font><br/><br/>MD RAPPRESENTANZE SAS DI MAURIZIO D’ALESSANDRO<br/>Via Augusto Mammucari, 25 - 00155 ROMA<br/>Tel. 3348279671',styles['BodyText']),Paragraph(f'<font color="#0084bb"><b>Dati cliente</b></font><br/><br/><b>{safe}</b><br/>Codice cliente: {customer_code}',styles['BodyText'])]],colWidths=[92*mm,92*mm]); info.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP')])); story.append(info); story.append(Spacer(1,8*mm))
+    story.append(Paragraph('<font color="#0084bb"><b>MODELLO ORDINE</b></font>',styles['Heading2'])); story.append(Paragraph(f'<b>{agreement_name}</b><br/>Data: {datetime.now().strftime("%d.%m.%Y")}',styles['BodyText'])); story.append(PageBreak())
+    story.append(Paragraph(f'<font color="#0084bb"><b>{agreement_name}</b></font>',styles['Heading2'])); story.append(Spacer(1,4*mm))
+    cols=['Prodotto','Quantità','Valore / prezzo','Totale']
+    data=[[Paragraph(f'<b>{c}</b>',styles['Normal']) for c in cols]]
+    for r in rows:
+        data.append([str(r.get('Prodotto','')),str(r.get('Quantità','')),str(r.get('Valore / prezzo','')),str(r.get('Totale',''))])
+    if len(data)==1: data.append(['Nessuna quantità valorizzata','','',''])
+    tab=Table(data,repeatRows=1,colWidths=[92*mm,24*mm,34*mm,34*mm]); tab.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),blue),('TEXTCOLOR',(0,0),(-1,0),colors.white),('GRID',(0,0),(-1,-1),.35,colors.HexColor('#7fbfd9')),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('ALIGN',(1,1),(-1,-1),'RIGHT'),('LEFTPADDING',(0,0),(-1,-1),4),('RIGHTPADDING',(0,0),(-1,-1),4),('TOPPADDING',(0,0),(-1,-1),5),('BOTTOMPADDING',(0,0),(-1,-1),5),('BACKGROUND',(0,1),(-1,-1),colors.HexColor('#f7f7f7'))])); story.append(tab)
+    story.append(Spacer(1,7*mm)); story.append(Paragraph('Note ordine: ____________________________________________________________________________________<br/><br/>Firma / conferma cliente: ____________________________________',styles['BodyText']))
+    doc.build(story); return buf.getvalue()
+
+def agreement_order_rows(choice, code):
+    rows=[]
+    try:
+        if choice=='NATIVE 2':
+            saved=load_native(code)
+            for size,price in native_products():
+                qty=int(saved.get(size,0) or 0)
+                if qty>0: rows.append({'Prodotto':f'NATIVE 2 · {size}','Quantità':qty,'Valore / prezzo':euro(float(price)),'Totale':euro(float(price)*qty)})
+        elif choice=='Sconto Bilico 2027':
+            saved=load_bilico(code)
+            for family,size,price in bilico_products():
+                key=f'{family}|{size}'; item=saved.get(key,{}) if isinstance(saved,dict) else {}
+                qty=int(item.get('qty',0) or 0)
+                if qty>0: rows.append({'Prodotto':f'{family} · {size}','Quantità':qty,'Valore / prezzo':euro(float(price)),'Totale':euro(float(price)*qty)})
+        else:
+            saved=load_addendum_orders(code)
+            for product_code,label,_,price in addendum_products():
+                qty=int(saved.get(product_code,{}).get('qty',0) or 0)
+                if qty>0: rows.append({'Prodotto':label,'Quantità':qty,'Valore / prezzo':euro(float(price)),'Totale':euro(float(price)*qty)})
+    except Exception:
+        pass
+    return rows
+
+def agreement_order_pdf_button(user, choice):
+    code=str(user.get('customer_code') or user.get('code') or '').strip().upper()
+    if user.get('role')=='admin':
+        code=str(st.session_state.get('agreement_pdf_customer') or '').strip().upper()
+        if not code:
+            labels={f"{info['name']} · {c}":c for c,info in CLIENTS.items()}
+            if labels:
+                selected=st.selectbox('Cliente per PDF modello ordine',list(labels.keys()),key='agreement_pdf_customer_selector')
+                code=labels[selected]; st.session_state['agreement_pdf_customer']=code
+    if not code or code not in CLIENTS: return
+    customer_name=CLIENTS.get(code,{}).get('name',code)
+    rows=agreement_order_rows(choice,code)
+    pdf=build_agreement_order_pdf(customer_name,code,choice,rows)
+    if pdf:
+        safe_name=re.sub(r'[^A-Za-z0-9_-]+','_',choice).strip('_') or 'accordo'
+        st.download_button('Scarica PDF modello ordine',data=pdf,file_name=f'Modello_ordine_{safe_name}_{code}.pdf',mime='application/pdf',type='primary',key=f'agreement_order_pdf_{safe_name}')
+
 def commercial_agreements_hub(user):
     st.title("Accordi commerciali")
     agreements={
@@ -3988,6 +4062,7 @@ def commercial_agreements_hub(user):
     choice=st.session_state.get("sidebar_agreement_choice","Promo EDGE e AQUA")
     if choice not in agreements:choice="Promo EDGE e AQUA"
     st.caption(f"Accordo selezionato: {choice}")
+    agreement_order_pdf_button(user,choice)
     kind,section=agreements[choice]
     if kind=="addendum":addendum_page(user,section)
     elif kind=="superpre":superpre_page(user)
