@@ -3787,9 +3787,41 @@ def appointment_requests_page(user):
         st.info("Nessuna richiesta appuntamento.")
         return
 
-    month_names=["","Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno","Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre"]
-    status_colors={"Proposto":"#f28c45","Confermato":"#2e9d64","Modifica proposta dal cliente":"#087dac","Rifiutato":"#c93e4f"}
+    if is_admin:
+        total=len(rows)
+        proposed_count=sum(1 for r in rows if str(r.get("status") or "Proposto")=="Proposto")
+        confirmed_count=sum(1 for r in rows if str(r.get("status") or "")=="Confermato")
+        modified_count=sum(1 for r in rows if str(r.get("status") or "")=="Modifica proposta dal cliente")
+        m1,m2,m3,m4=st.columns(4)
+        m1.metric("Totale richieste",total)
+        m2.metric("Da confermare",proposed_count)
+        m3.metric("Confermate",confirmed_count)
+        m4.metric("Modifiche clienti",modified_count)
 
+        status_options=["Tutte"]+sorted({str(r.get("status") or "Proposto") for r in rows})
+        f1,f2=st.columns([1,2])
+        status_filter=f1.selectbox("Filtra per stato",status_options,key="admin_appt_status_filter")
+        customer_options=["Tutti i clienti"]+sorted({str(r.get("customer_code") or "") for r in rows if r.get("customer_code")})
+        customer_filter=f2.selectbox("Filtra per cliente",customer_options,format_func=lambda c:"Tutti i clienti" if c=="Tutti i clienti" else f"{CLIENTS.get(c,{}).get('name',c) if isinstance(CLIENTS.get(c,{}),dict) else CLIENTS.get(c,c)} · {c}",key="admin_appt_customer_filter")
+        filtered_rows=[r for r in rows if (status_filter=="Tutte" or str(r.get("status") or "Proposto")==status_filter) and (customer_filter=="Tutti i clienti" or str(r.get("customer_code") or "")==customer_filter)]
+        summary=[]
+        for r in filtered_rows:
+            dt=r.get("customer_proposed_at") or r.get("proposed_at")
+            if not hasattr(dt,"strftime"):
+                try: dt=datetime.fromisoformat(str(dt))
+                except Exception: dt=None
+            code=str(r.get("customer_code") or "").strip().upper()
+            info=CLIENTS.get(code,{})
+            name=info.get("name",code) if isinstance(info,dict) else str(info or code)
+            summary.append({"Cliente":name,"Codice":code,"Oggetto":r.get("title") or "","Data":dt.strftime("%d/%m/%Y") if dt else "","Ora":dt.strftime("%H:%M") if dt else "","Durata":f"{r.get('duration_minutes',0)} min","Stato":str(r.get("status") or "Proposto")})
+        st.markdown("### Riepilogo richieste")
+        if summary:
+            st.dataframe(light_table(pd.DataFrame(summary)),use_container_width=True,hide_index=True)
+        else:
+            st.info("Nessuna richiesta corrisponde ai filtri selezionati.")
+        with st.expander("Apri dettagli delle richieste",expanded=False):
+            rows=filtered_rows
+    
     for r in rows:
         proposed=r.get("customer_proposed_at") or r.get("proposed_at")
         if not hasattr(proposed,"strftime"):
