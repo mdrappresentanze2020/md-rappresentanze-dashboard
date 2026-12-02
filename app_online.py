@@ -2355,9 +2355,11 @@ def benefits_summary_page(user):
       .print-summary-only table{width:100%;border-collapse:collapse;margin-top:14px;font-size:11pt;}
       .print-summary-only th,.print-summary-only td{border:1px solid #cfd5dc;padding:7px;text-align:left;}
       .print-summary-only th{background:#eef2f5!important;font-weight:700;}
-      .print-summary-only .totals{display:flex;gap:12px;margin:14px 0;}
-      .print-summary-only .box{border:1px solid #cfd5dc;border-radius:6px;padding:10px;flex:1;}
-      .print-summary-only h1{font-size:20pt;margin:0 0 4px 0;}.print-summary-only h2{font-size:13pt;margin:12px 0 4px 0;}
+      .print-summary-only{font-family:"Aptos","Segoe UI",Arial,sans-serif!important;}
+      .print-summary-only .offer-head{border-bottom:3px solid #087dac;padding-bottom:8px;margin-bottom:14px;}
+      .print-summary-only .offer-title{color:#087dac!important;font-size:20pt;font-weight:800;margin:0;}
+      .print-summary-only .offer-meta{font-size:10pt;color:#444!important;margin-top:4px;}
+      .print-summary-only h2{color:#087dac!important;font-size:13pt;margin:12px 0 6px 0;}
       @page{size:A4 portrait;margin:12mm;}
     }
     </style>
@@ -2617,22 +2619,17 @@ def benefits_summary_page(user):
     ) or '<tr><td colspan="4">Nessun ordine valorizzato</td></tr>'
     st.markdown(f"""
     <div class="print-summary-only">
-      <h1>Riepilogo vantaggi</h1>
-      <div><strong>Cliente:</strong> {customer_name} &nbsp;&nbsp; <strong>Codice:</strong> {code}</div>
-      <div><strong>Data:</strong> {datetime.now().strftime('%d/%m/%Y')}</div>
-      <div class="totals">
-        <div class="box"><strong>Premi complessivi scenario Q1</strong><br>{euro(total_family_prizes)}</div>
-        <div class="box"><strong>Totale prodotti scenario Q1</strong><br>{euro(total_products_after_prizes)}</div>
-        <div class="box"><strong>Famiglie con ordini</strong><br>{ordered_families}</div>
+      <div class="offer-head">
+        <div class="offer-title">Riepilogo vantaggi</div>
+        <div class="offer-meta"><strong>Cliente:</strong> {customer_name} &nbsp;&nbsp; <strong>Codice:</strong> {code} &nbsp;&nbsp; <strong>Data:</strong> {datetime.now().strftime('%d/%m/%Y')}</div>
       </div>
-      <h2>Riepilogo per famiglia</h2>
+      <h2>Tabelle riassuntive</h2>
       <table><thead><tr><th>Famiglia</th><th>Quantità</th><th>Premi Q1</th><th>Totale netto Q1</th></tr></thead><tbody>{print_rows_html}</tbody></table>
-      <p style="margin-top:14px;font-size:9pt;color:#555;">Riepilogo sintetico della simulazione visualizzata nel portale.</p>
     </div>
     """,unsafe_allow_html=True)
     components.html("""
       <div style="display:flex;justify-content:flex-end;margin:6px 0 12px 0;">
-        <button onclick="window.parent.print()" style="background:#087dac;color:#fff;border:0;border-radius:7px;padding:10px 18px;font-weight:700;cursor:pointer;">Stampa riepilogo sintetico</button>
+        <button onclick="window.parent.print()" style="background:#087dac;color:#fff;border:0;border-radius:7px;padding:10px 18px;font-weight:700;cursor:pointer;">Stampa tabelle riepilogative</button>
       </div>
     """,height=58)
 
