@@ -3787,6 +3787,10 @@ def appointment_requests_page(user):
         st.info("Nessuna richiesta appuntamento.")
         return
 
+    # Variabili grafiche condivise dalla vista Admin e Cliente
+    month_names=["","Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno","Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre"]
+    status_colors={"Proposto":"#f28c45","Confermato":"#2e9d64","Modifica proposta dal cliente":"#087dac","Rifiutato":"#c93e4f"}
+
     if is_admin:
         total=len(rows)
         proposed_count=sum(1 for r in rows if str(r.get("status") or "Proposto")=="Proposto")
