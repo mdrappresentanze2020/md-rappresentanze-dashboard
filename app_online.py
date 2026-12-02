@@ -2347,40 +2347,22 @@ def edge_evo_qty_for_discount(discount):
 def benefits_summary_page(user):
     st.markdown("""
     <style>
-    @media print {
-        [data-testid="stSidebar"],
-        [data-testid="stSidebarCollapsedControl"],
-        [data-testid="stHeader"],
-        [data-testid="stToolbar"],
-        [data-testid="stDecoration"],
-        .stAppDeployButton,
-        div[data-testid="stButton"],
-        button,
-        footer { display: none !important; }
-        [data-testid="stAppViewContainer"],
-        [data-testid="stMain"],
-        [data-testid="stMainBlockContainer"],
-        .main, .block-container {
-            margin: 0 !important;
-            padding: 8mm !important;
-            max-width: 100% !important;
-            width: 100% !important;
-        }
-        html, body, .stApp { background: #ffffff !important; }
-        * { color: #000000 !important; box-shadow: none !important; }
-        [data-testid="stDataFrame"] { break-inside: avoid; page-break-inside: avoid; }
-        h1, h2, h3 { break-after: avoid; page-break-after: avoid; }
+    .print-summary-only{display:none;}
+    @media print{
+      [data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"],[data-testid="stHeader"],[data-testid="stToolbar"],footer{display:none!important;}
+      [data-testid="stMainBlockContainer"] > div > div > div > div:not(:has(.print-summary-only)){display:none!important;}
+      .print-summary-only{display:block!important;color:#111!important;background:#fff!important;}
+      .print-summary-only table{width:100%;border-collapse:collapse;margin-top:14px;font-size:11pt;}
+      .print-summary-only th,.print-summary-only td{border:1px solid #cfd5dc;padding:7px;text-align:left;}
+      .print-summary-only th{background:#eef2f5!important;font-weight:700;}
+      .print-summary-only .totals{display:flex;gap:12px;margin:14px 0;}
+      .print-summary-only .box{border:1px solid #cfd5dc;border-radius:6px;padding:10px;flex:1;}
+      .print-summary-only h1{font-size:20pt;margin:0 0 4px 0;}.print-summary-only h2{font-size:13pt;margin:12px 0 4px 0;}
+      @page{size:A4 portrait;margin:12mm;}
     }
     </style>
-    """, unsafe_allow_html=True)
+    """,unsafe_allow_html=True)
     st.title("Riepilogo vantaggi e simulazione premi")
-    components.html("""
-        <div style="display:flex;justify-content:flex-end;margin:0 0 10px 0;">
-          <button onclick="window.parent.print()" style="background:#087dac;color:white;border:0;border-radius:7px;padding:10px 18px;font-weight:700;cursor:pointer;">
-            Stampa riepilogo
-          </button>
-        </div>
-    """, height=58)
     is_admin=user.get("role")=="admin"
     if is_admin:
         labels={f"{info['name']} · {code}":code for code,info in CLIENTS.items()}
@@ -2493,6 +2475,7 @@ def benefits_summary_page(user):
     total_products_after_prizes=0.0
     total_family_prizes=0.0
     ordered_families=0
+    print_family_rows=[]
     for section_title,family_key,award_group in family_defs:
         section_df=summary_df[summary_df["Famiglia"]==family_key].copy() if not summary_df.empty else pd.DataFrame()
         if section_df.empty:
@@ -2590,7 +2573,10 @@ def benefits_summary_page(user):
         family_prize_q2=family_before*q2_scenario_rate; family_after_q2=family_before-family_prize_q2
         total_family_prizes+=family_prize_q1
         total_products_after_prizes+=family_after_q1
-        if section_df["_qty"].sum()>0: ordered_families+=1
+        family_qty=int(section_df["_qty"].sum())
+        if family_qty>0:
+            ordered_families+=1
+            print_family_rows.append({"famiglia":section_title,"quantita":family_qty,"premi":family_prize_q1,"totale":family_after_q1})
 
         st.markdown(f"### {section_title}")
         st.caption(rate_text)
@@ -2623,6 +2609,32 @@ def benefits_summary_page(user):
     r1.metric("Premi complessivi scenario Q1",euro(total_family_prizes))
     r2.metric("Totale prodotti scenario Q1",euro(total_products_after_prizes))
     r3.metric("Famiglie con ordini",ordered_families)
+
+    customer_name=CLIENTS.get(code,{}).get("name",code)
+    print_rows_html="".join(
+        f"<tr><td>{r['famiglia']}</td><td>{r['quantita']}</td><td>{euro(r['premi'])}</td><td>{euro(r['totale'])}</td></tr>"
+        for r in print_family_rows
+    ) or '<tr><td colspan="4">Nessun ordine valorizzato</td></tr>'
+    st.markdown(f"""
+    <div class="print-summary-only">
+      <h1>Riepilogo vantaggi</h1>
+      <div><strong>Cliente:</strong> {customer_name} &nbsp;&nbsp; <strong>Codice:</strong> {code}</div>
+      <div><strong>Data:</strong> {datetime.now().strftime('%d/%m/%Y')}</div>
+      <div class="totals">
+        <div class="box"><strong>Premi complessivi scenario Q1</strong><br>{euro(total_family_prizes)}</div>
+        <div class="box"><strong>Totale prodotti scenario Q1</strong><br>{euro(total_products_after_prizes)}</div>
+        <div class="box"><strong>Famiglie con ordini</strong><br>{ordered_families}</div>
+      </div>
+      <h2>Riepilogo per famiglia</h2>
+      <table><thead><tr><th>Famiglia</th><th>Quantità</th><th>Premi Q1</th><th>Totale netto Q1</th></tr></thead><tbody>{print_rows_html}</tbody></table>
+      <p style="margin-top:14px;font-size:9pt;color:#555;">Riepilogo sintetico della simulazione visualizzata nel portale.</p>
+    </div>
+    """,unsafe_allow_html=True)
+    components.html("""
+      <div style="display:flex;justify-content:flex-end;margin:6px 0 12px 0;">
+        <button onclick="window.parent.print()" style="background:#087dac;color:#fff;border:0;border-radius:7px;padding:10px 18px;font-weight:700;cursor:pointer;">Stampa riepilogo sintetico</button>
+      </div>
+    """,height=58)
 
     st.subheader("Dettaglio premi e target")
     total_prizes=0.0; prize_rows=[]
