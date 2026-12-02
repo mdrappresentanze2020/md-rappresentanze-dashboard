@@ -2353,7 +2353,7 @@ def build_benefits_summary_pdf(customer_name, customer_code, family_tables):
         from reportlab.lib.pagesizes import A4
         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
         from reportlab.lib.units import mm
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, PageBreak
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, PageBreak, KeepTogether
     except ModuleNotFoundError:
         return None
     buf=io.BytesIO(); styles=getSampleStyleSheet(); blue=colors.HexColor('#0084bb'); pale=colors.HexColor('#cceaf6')
@@ -2418,7 +2418,15 @@ def build_benefits_summary_pdf(customer_name, customer_code, family_tables):
             ('GRID',(0,0),(-1,-1),.30,colors.HexColor('#7fbfd9')),('VALIGN',(0,0),(-1,-1),'MIDDLE'),
             ('ALIGN',(1,1),(-1,-1),'RIGHT'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
             ('TOPPADDING',(0,0),(-1,-1),2),('BOTTOMPADDING',(0,0),(-1,-1),2),('BACKGROUND',(0,1),(-1,-1),colors.HexColor('#f7f7f7'))
-        ])); story.append(tab)
+        ]))
+        # Mantiene titolo + scenario + intestazione + prime righe della tabella insieme.
+        # Se lo spazio residuo non basta, l'intero blocco parte dalla pagina successiva.
+        story[-2:]=[]
+        story.append(KeepTogether([
+            Paragraph(str(section.get('title','')),section_style),
+            Paragraph(str(section.get('caption','')),caption_style) if section.get('caption') else Spacer(1,0),
+            tab,
+        ]))
     doc.build(story); return buf.getvalue()
 
 def benefits_summary_page(user):
