@@ -4000,7 +4000,7 @@ def build_agreement_order_pdf(customer_name, customer_code, agreement_name, rows
     mb=Image(mp,width=48*mm,height=10*mm,kind='proportional') if os.path.exists(mp) else Paragraph('<b>MBT Climate</b>',styles['Heading2'])
     top=Table([[cl,mb]],colWidths=[92*mm,92*mm]); top.setStyle(TableStyle([('ALIGN',(0,0),(0,0),'LEFT'),('ALIGN',(1,0),(1,0),'RIGHT'),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(top); story.append(Spacer(1,5*mm))
     hero_candidates=[app_asset(OFFER_HERO_FILE),app_asset('a_wide_cinematic_architectural_exterior_b61f5126b5.png')]; hp=next((p for p in hero_candidates if os.path.exists(p)),None)
-    story.append(Image(hp,width=186*mm,height=82*mm) if hp else Spacer(1,82*mm)); story.append(Spacer(1,7*mm)); story.append(brand); story.append(Spacer(1,8*mm))
+    story.append(Image(hp,width=186*mm,height=82*mm) if hp else Spacer(1,82*mm)); story.append(Spacer(1,7*mm)); brand_row=Table([[brand]],colWidths=[184*mm]); brand_row.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'LEFT'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(brand_row); story.append(Spacer(1,8*mm))
     safe=str(customer_name or customer_code).replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
     info=Table([[Paragraph('<font color="#0084bb"><b>Riferimento Agenzia</b></font><br/><br/>MD RAPPRESENTANZE SAS DI MAURIZIO D’ALESSANDRO<br/>Via Augusto Mammucari, 25 - 00155 ROMA<br/>Tel. 3348279671',styles['BodyText']),Paragraph(f'<font color="#0084bb"><b>Dati cliente</b></font><br/><br/><b>{safe}</b><br/>Codice cliente: {customer_code}',styles['BodyText'])]],colWidths=[92*mm,92*mm]); info.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP')])); story.append(info); story.append(Spacer(1,8*mm))
     story.append(Paragraph('<font color="#0084bb"><b>MODELLO ORDINE</b></font>',styles['Heading2'])); story.append(Paragraph(f'<b>{agreement_name}</b><br/>Data: {datetime.now().strftime("%d.%m.%Y")}',styles['BodyText'])); story.append(PageBreak())
@@ -4054,6 +4054,22 @@ def agreement_order_pdf_button(user, choice):
         safe_name=re.sub(r'[^A-Za-z0-9_-]+','_',choice).strip('_') or 'accordo'
         st.download_button('Scarica PDF modello ordine',data=pdf,file_name=f'Modello_ordine_{safe_name}_{code}.pdf',mime='application/pdf',type='primary',key=f'agreement_order_pdf_{safe_name}')
 
+
+def agreement_pdf_footer(user, agreement_name, code):
+    if not code or code not in CLIENTS:
+        return
+    customer_name=CLIENTS.get(code,{}).get('name',code)
+    rows=agreement_order_rows(agreement_name,code)
+    st.divider()
+    st.markdown('### Modello ordine')
+    if not rows:
+        st.caption('Inserisci e salva le quantità dell’accordo. Il PDF conterrà soltanto le righe effettivamente valorizzate.')
+        return
+    pdf=build_agreement_order_pdf(customer_name,code,agreement_name,rows)
+    if pdf:
+        safe_name=re.sub(r'[^A-Za-z0-9_-]+','_',agreement_name).strip('_') or 'accordo'
+        st.download_button('Scarica PDF modello ordine',data=pdf,file_name=f'Modello_ordine_{safe_name}_{code}.pdf',mime='application/pdf',type='primary',key=f'agreement_pdf_footer_{safe_name}_{code}')
+
 def commercial_agreements_hub(user):
     st.title("Accordi commerciali")
     agreements={
@@ -4067,13 +4083,26 @@ def commercial_agreements_hub(user):
     choice=st.session_state.get("sidebar_agreement_choice","Promo EDGE e AQUA")
     if choice not in agreements:choice="Promo EDGE e AQUA"
     st.caption(f"Accordo selezionato: {choice}")
-    agreement_order_pdf_button(user,choice)
     kind,section=agreements[choice]
     if kind=="addendum":addendum_page(user,section)
     elif kind=="superpre":superpre_page(user)
     elif kind=="bilico":bilico_page(user)
     elif kind=="native":native_page(user)
     else:commercial_agreement_page(user)
+
+    # Il PDF viene proposto solo dopo tutti i campi/quantità della pagina.
+    pdf_code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
+    if user.get("role")=="admin":
+        # Recupera il cliente selezionato nella pagina dell'accordo, evitando un secondo selettore indipendente.
+        candidate_keys=["addendum_client","native_client","bilico_client","superpre_client","commercial_client"]
+        for key in candidate_keys:
+            val=st.session_state.get(key)
+            if val:
+                # I selectbox Admin usano etichette "nome · codice"; estrae il codice se presente.
+                txt=str(val)
+                found=next((c for c in CLIENTS if c in txt),None)
+                if found: pdf_code=found; break
+    agreement_pdf_footer(user,choice,pdf_code)
 
 
 def test_resend_page():
