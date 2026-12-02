@@ -3074,11 +3074,16 @@ def create_portal_notification(kind,customer_code,title,detail,target_page,sourc
     except Exception:
         pass
 
-def admin_notifications_page():
+def admin_notifications_page(user):
     ensure_portal_notifications_table()
     st.title("Notifiche")
+    is_admin=user.get("role")=="admin"
+    code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
     with db_connection().session as session:
-        rows=session.execute(text("SELECT * FROM portal_notifications ORDER BY is_read ASC,created_at DESC LIMIT 200")).mappings().all()
+        if is_admin:
+            rows=session.execute(text("SELECT * FROM portal_notifications ORDER BY is_read ASC,created_at DESC LIMIT 200")).mappings().all()
+        else:
+            rows=session.execute(text("SELECT * FROM portal_notifications WHERE customer_code=:c ORDER BY is_read ASC,created_at DESC LIMIT 200"),{"c":code}).mappings().all()
     if not rows: st.info("Nessuna notifica."); return
     for r in rows:
         code=str(r.get("customer_code") or "").strip().upper(); info=CLIENTS.get(code,{})
@@ -4565,13 +4570,17 @@ user=st.session_state.user
 with st.sidebar:
     st.image("logo_md.png",use_container_width=True)
     st.write(f"Utente: **{user['username']}**")
-    if user.get("role")=="admin":
+    if user.get("role")!="availability_only":
         ensure_portal_notifications_table()
         try:
             with db_connection().session as session:
-                unread=int(session.execute(text("SELECT COUNT(*) FROM portal_notifications WHERE is_read=FALSE")).scalar() or 0)
+                if user.get("role")=="admin":
+                    unread=int(session.execute(text("SELECT COUNT(*) FROM portal_notifications WHERE is_read=FALSE")).scalar() or 0)
+                else:
+                    notif_code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
+                    unread=int(session.execute(text("SELECT COUNT(*) FROM portal_notifications WHERE is_read=FALSE AND customer_code=:c"),{"c":notif_code}).scalar() or 0)
         except Exception: unread=0
-        if st.button(f"🔔 Notifiche ({unread})",use_container_width=True,key="admin_notifications_bell"):
+        if st.button(f"🔔 Notifiche ({unread})",use_container_width=True,key="portal_notifications_bell"):
             st.session_state["sidebar_selected_page"]="Notifiche"
             st.rerun()
     if st.button("Aggiorna", type="primary", use_container_width=True, key="refresh_dashboard"):
@@ -4639,7 +4648,7 @@ if page=="Crea offerta": user_offer_page(user);st.stop()
 if page=="Disponibilità": availability_page(user);st.stop()
 if page=="Invia Ordine": send_order_page(user);st.stop()
 if page=="Ordini Clienti": send_order_page(user);st.stop()
-if page=="Notifiche": admin_notifications_page();st.stop()
+if page=="Notifiche": admin_notifications_page(user);st.stop()
 if page=="Codici Ordine": admin_orders_control_page();st.stop()
 if page=="Gestione listini ordini": price_lists_admin_page();st.stop()
 if page=="Test notifica Resend": test_resend_page();st.stop()
