@@ -4015,6 +4015,7 @@ def build_agreement_order_pdf(customer_name, customer_code, agreement_name, rows
     doc.build(story); return buf.getvalue()
 
 def agreement_order_rows(choice, code):
+    """Restituisce esclusivamente le righe appartenenti all'accordo selezionato."""
     rows=[]
     try:
         if choice=='NATIVE 2':
@@ -4022,17 +4023,33 @@ def agreement_order_rows(choice, code):
             for size,price in native_products():
                 qty=int(saved.get(size,0) or 0)
                 if qty>0: rows.append({'Prodotto':f'NATIVE 2 · {size}','Quantità':qty,'Valore / prezzo':euro(float(price)),'Totale':euro(float(price)*qty)})
+
         elif choice=='Sconto Bilico 2027':
             saved=load_bilico(code)
             for family,size,price in bilico_products():
                 key=f'{family}|{size}'; item=saved.get(key,{}) if isinstance(saved,dict) else {}
                 qty=int(item.get('qty',0) or 0)
                 if qty>0: rows.append({'Prodotto':f'{family} · {size}','Quantità':qty,'Valore / prezzo':euro(float(price)),'Totale':euro(float(price)*qty)})
-        else:
+
+        elif choice in {'Promo EDGE e AQUA','EDGE EVO 2.0'}:
             saved=load_addendum_orders(code)
-            for product_code,label,_,price in addendum_products():
+            products=addendum_products()
+            if choice=='Promo EDGE e AQUA':
+                products=[p for p in products if p[0].startswith('EDGE_F_') or p[0].startswith('AQUA_F_')]
+            else:
+                products=[p for p in products if p[0].startswith('WISAN_YME_')]
+            for product_code,label,_,price in products:
                 qty=int(saved.get(product_code,{}).get('qty',0) or 0)
                 if qty>0: rows.append({'Prodotto':label,'Quantità':qty,'Valore / prezzo':euro(float(price)),'Totale':euro(float(price)*qty)})
+
+        elif choice=='Super Pre Split e Aqua F':
+            # Questo accordo è basato su programmazione/target, non sulle quantità prodotto
+            # degli altri addendum. Non si importano quindi righe da Promo/EVO/NATIVE/Bilico.
+            return []
+
+        elif choice=='Accordo Commerciale 2027':
+            # Accordo generale: non deve importare le quantità salvate nei singoli addendum.
+            return []
     except Exception:
         pass
     return rows
