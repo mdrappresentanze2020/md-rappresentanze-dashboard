@@ -3058,6 +3058,14 @@ def ensure_portal_notifications_table():
                 id SERIAL PRIMARY KEY,kind TEXT NOT NULL,customer_code TEXT,title TEXT NOT NULL,detail TEXT,
                 target_page TEXT,source_key TEXT UNIQUE,is_read BOOLEAN NOT NULL DEFAULT FALSE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,read_at TIMESTAMP NULL)"""))
+            # Recupera anche le richieste appuntamento create prima dell'introduzione della campanella.
+            session.execute(text("""INSERT INTO portal_notifications(kind,customer_code,title,detail,target_page,source_key,is_read,created_at)
+                SELECT 'appuntamento',a.customer_code,'Nuova richiesta appuntamento',
+                       a.title || ' · ' || TO_CHAR(COALESCE(a.customer_proposed_at,a.proposed_at),'DD/MM/YYYY HH24:MI'),
+                       'Richiesta appuntamento','appuntamento_pregresso:' || a.id::text,FALSE,a.created_at
+                FROM customer_appointment_requests a
+                WHERE NOT EXISTS (SELECT 1 FROM portal_notifications n WHERE n.source_key='appuntamento_pregresso:' || a.id::text)
+            """))
             session.commit()
     except Exception:
         pass
