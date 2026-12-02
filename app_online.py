@@ -2346,7 +2346,7 @@ def edge_evo_qty_for_discount(discount):
 
 
 
-def build_benefits_summary_pdf(customer_name, customer_code, family_rows):
+def build_benefits_summary_pdf(customer_name, customer_code, family_tables):
     """PDF Riepilogo vantaggi: copertina coordinata alle Offerte + sole tabelle riepilogative."""
     try:
         from reportlab.lib import colors
@@ -2382,20 +2382,43 @@ def build_benefits_summary_pdf(customer_name, customer_code, family_rows):
     story.append(Paragraph(f'Riepilogo commerciale cliente<br/>Data: {datetime.now().strftime("%d.%m.%Y")}',styles['BodyText']))
     story.append(PageBreak())
 
-    # Pagine successive: soltanto tabelle riepilogative.
-    story.append(Paragraph('<font color="#0084bb"><b>Riepilogo vantaggi</b></font>',ParagraphStyle('benefit_title',parent=styles['Heading1'],fontSize=18,leading=22,spaceAfter=6)))
-    story.append(Paragraph(f'<b>{safe_customer}</b> &nbsp;&nbsp; Codice: {customer_code}',styles['BodyText'])); story.append(Spacer(1,6*mm))
-    data=[[Paragraph('<b>FAMIGLIA</b>',styles['Normal']),Paragraph('<b>QUANTITÀ</b>',styles['Normal']),Paragraph('<b>PREMI Q1</b>',styles['Normal']),Paragraph('<b>TOTALE NETTO Q1</b>',styles['Normal'])]]
-    for row in family_rows:
-        data.append([str(row.get('famiglia','')),str(row.get('quantita',0)),euro(float(row.get('premi',0) or 0)),euro(float(row.get('totale',0) or 0))])
-    if len(data)==1:
-        data.append(['Nessun ordine valorizzato','','',''])
-    tab=Table(data,repeatRows=1,colWidths=[76*mm,28*mm,40*mm,40*mm])
-    tab.setStyle(TableStyle([
-        ('BACKGROUND',(0,0),(-1,0),pale),('TEXTCOLOR',(0,0),(-1,0),colors.black),('LINEBELOW',(0,0),(-1,0),.8,colors.black),
-        ('VALIGN',(0,0),(-1,-1),'MIDDLE'),('ALIGN',(1,1),(-1,-1),'RIGHT'),('LEFTPADDING',(0,0),(-1,-1),4),('RIGHTPADDING',(0,0),(-1,-1),4),
-        ('TOPPADDING',(0,0),(-1,-1),6),('BOTTOMPADDING',(0,0),(-1,-1),6),('GRID',(0,0),(-1,-1),.35,colors.HexColor('#d7dde5'))
-    ])); story.append(tab)
+    # Pagine successive: tabelle dettagliate identiche al riepilogo mostrato nel portale.
+    header_style=ParagraphStyle('benefit_th',parent=styles['Normal'],fontSize=6.6,leading=7.8,textColor=colors.whitesmoke)
+    cell_style=ParagraphStyle('benefit_td',parent=styles['Normal'],fontSize=6.4,leading=7.5,textColor=colors.black)
+    caption_style=ParagraphStyle('benefit_caption',parent=styles['BodyText'],fontSize=8.5,leading=10.5,textColor=colors.HexColor('#777777'),spaceAfter=4)
+    section_style=ParagraphStyle('benefit_section',parent=styles['Heading3'],fontSize=12,leading=14,textColor=colors.black,backColor=colors.HexColor('#fff2d8'),borderColor=colors.HexColor('#f3b45b'),borderWidth=.6,borderPadding=5,spaceAfter=4)
+    for idx,section in enumerate(family_tables):
+        if idx:
+            story.append(Spacer(1,5*mm))
+        story.append(Paragraph(str(section.get('title','')),section_style))
+        if section.get('caption'):
+            story.append(Paragraph(str(section['caption']),caption_style))
+        columns=list(section.get('columns') or [])
+        rows=list(section.get('rows') or [])
+        pdf_data=[[Paragraph(str(c),header_style) for c in columns]]
+        for row in rows:
+            pdf_data.append([Paragraph(str(row.get(c,'')),cell_style) for c in columns])
+        if not rows:
+            pdf_data.append([Paragraph('Nessun dato',cell_style)]+['']*(max(len(columns)-1,0)))
+        if not columns:
+            continue
+        usable=184*mm
+        # Larghezze proporzionali: Prodotto più ampio, colonne numeriche compatte.
+        weights=[]
+        for c in columns:
+            cl=str(c).lower()
+            if 'prodotto' in cl: weights.append(1.25)
+            elif 'quantità' in cl: weights.append(.72)
+            elif 'extra sconto' in cl or 'sconto quantità' in cl: weights.append(.95)
+            else: weights.append(1.08)
+        total_w=sum(weights); widths=[usable*w/total_w for w in weights]
+        tab=Table(pdf_data,repeatRows=1,colWidths=widths)
+        tab.setStyle(TableStyle([
+            ('BACKGROUND',(0,0),(-1,0),colors.HexColor('#242424')),('TEXTCOLOR',(0,0),(-1,0),colors.whitesmoke),
+            ('GRID',(0,0),(-1,-1),.35,colors.HexColor('#555555')),('VALIGN',(0,0),(-1,-1),'MIDDLE'),
+            ('ALIGN',(1,1),(-1,-1),'RIGHT'),('LEFTPADDING',(0,0),(-1,-1),3),('RIGHTPADDING',(0,0),(-1,-1),3),
+            ('TOPPADDING',(0,0),(-1,-1),5),('BOTTOMPADDING',(0,0),(-1,-1),5),('BACKGROUND',(0,1),(-1,-1),colors.HexColor('#f7f7f7'))
+        ])); story.append(tab)
     doc.build(story); return buf.getvalue()
 
 def benefits_summary_page(user):
@@ -2532,6 +2555,7 @@ def benefits_summary_page(user):
     total_family_prizes=0.0
     ordered_families=0
     print_family_rows=[]
+    print_detail_tables=[]
     for section_title,family_key,award_group in family_defs:
         section_df=summary_df[summary_df["Famiglia"]==family_key].copy() if not summary_df.empty else pd.DataFrame()
         if section_df.empty:
@@ -2658,6 +2682,7 @@ def benefits_summary_page(user):
             compact=section_df[["Prodotto","Quantità","Listino","Extra sconto","Sconto quantità","Beneficio omaggio / pz","Netto effettivo / pz","Super Pre Q1 10%","Premio Q1 3%","Premio fine anno","Netto finale se Q1","Super Pre Q2 5%","Netto finale se Q2","Totale se Q1","Totale se Q2"]]
         if not show_extra and "Extra sconto" in compact.columns:
             compact=compact.drop(columns=["Extra sconto"])
+        print_detail_tables.append({"title":section_title,"caption":rate_text,"columns":list(compact.columns),"rows":compact.to_dict("records")})
         st.dataframe(light_table(compact),use_container_width=True,hide_index=True)
 
     st.subheader("Riepilogo complessivo")
@@ -2667,7 +2692,7 @@ def benefits_summary_page(user):
     r3.metric("Famiglie con ordini",ordered_families)
 
     customer_name=CLIENTS.get(code,{}).get("name",code)
-    benefits_pdf=build_benefits_summary_pdf(customer_name,code,print_family_rows)
+    benefits_pdf=build_benefits_summary_pdf(customer_name,code,print_detail_tables)
     if benefits_pdf:
         st.download_button("Scarica PDF riepilogo",data=benefits_pdf,file_name=f"Riepilogo_vantaggi_{code}.pdf",mime="application/pdf",type="primary",key="benefits_summary_pdf")
     else:
