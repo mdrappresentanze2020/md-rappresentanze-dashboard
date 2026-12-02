@@ -3549,11 +3549,17 @@ def ensure_commercial_news_table():
                 created_by TEXT,
                 pdf_name TEXT NULL,
                 pdf_content BYTEA NULL,
+                event_date TIMESTAMP NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )"""))
             session.execute(text("ALTER TABLE commercial_news ADD COLUMN IF NOT EXISTS pdf_name TEXT NULL"))
             session.execute(text("ALTER TABLE commercial_news ADD COLUMN IF NOT EXISTS pdf_content BYTEA NULL"))
+            session.execute(text("ALTER TABLE commercial_news ADD COLUMN IF NOT EXISTS event_date TIMESTAMP NULL"))
+            session.execute(text("""CREATE TABLE IF NOT EXISTS commercial_event_participants(
+                id SERIAL PRIMARY KEY,news_id INTEGER NOT NULL,customer_code TEXT NOT NULL,first_name TEXT NOT NULL,last_name TEXT NOT NULL,email TEXT NOT NULL,intolerances TEXT,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
+            session.execute(text("""CREATE TABLE IF NOT EXISTS customer_appointment_requests(
+                id SERIAL PRIMARY KEY,customer_code TEXT NOT NULL,title TEXT NOT NULL,proposed_at TIMESTAMP NOT NULL,duration_minutes INTEGER NOT NULL DEFAULT 60,notes TEXT,status TEXT NOT NULL DEFAULT 'Proposto',customer_proposed_at TIMESTAMP NULL,customer_notes TEXT,created_by TEXT,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
             session.commit()
     except Exception as exc:
         st.error(f"Impossibile inizializzare le News: {exc}")
@@ -3601,10 +3607,10 @@ def commercial_news_page(user):
     try:
         with db_connection().session as session:
             if is_portal_admin:
-                rows=session.execute(text("""SELECT id,title,category,body,target_customer,is_featured,expires_at,created_at,pdf_name,pdf_content
+                rows=session.execute(text("""SELECT id,title,category,body,target_customer,is_featured,expires_at,created_at,pdf_name,pdf_content,event_date
                     FROM commercial_news ORDER BY is_featured DESC,created_at DESC""")).mappings().all()
             else:
-                rows=session.execute(text("""SELECT id,title,category,body,target_customer,is_featured,expires_at,created_at,pdf_name,pdf_content
+                rows=session.execute(text("""SELECT id,title,category,body,target_customer,is_featured,expires_at,created_at,pdf_name,pdf_content,event_date
                     FROM commercial_news
                     WHERE (target_customer='ALL' OR target_customer=:code)
                     AND (expires_at IS NULL OR expires_at>=CURRENT_DATE)
@@ -3626,10 +3632,38 @@ def commercial_news_page(user):
         st.write(row["body"])
         if row.get("pdf_content"):
             st.download_button("Scarica PDF allegato",data=bytes(row["pdf_content"]),file_name=row.get("pdf_name") or "allegato.pdf",mime="application/pdf",key=f"news_pdf_{row['id']}")
+        if not is_portal_admin and row.get("category")=="Evento":
+            st.markdown("**Partecipanti all'evento**")
+            try:
+                with db_connection().session as session:
+                    participants=session.execute(text("SELECT id,first_name,last_name,email,intolerances FROM commercial_event_participants WHERE news_id=:n AND customer_code=:c ORDER BY id"),{"n":row["id"],"c":customer_code}).mappings().all()
+                if participants:
+                    st.dataframe(pd.DataFrame(participants)[["first_name","last_name","email","intolerances"]].rename(columns={"first_name":"Nome","last_name":"Cognome","email":"Email","intolerances":"Intolleranze"}),use_container_width=True,hide_index=True)
+                with st.form(f"participant_form_{row['id']}",clear_on_submit=True):
+                    p1,p2=st.columns(2); first=p1.text_input("Nome"); last=p2.text_input("Cognome")
+                    email=st.text_input("Email"); intolerances=st.text_input("Intolleranze / esigenze alimentari (facoltativo)")
+                    add_participant=st.form_submit_button("Aggiungi partecipante",type="primary")
+                if add_participant:
+                    if not first.strip() or not last.strip() or not email.strip(): st.error("Nome, cognome ed email sono obbligatori.")
+                    else:
+                        with db_connection().session as session:
+                            session.execute(text("INSERT INTO commercial_event_participants(news_id,customer_code,first_name,last_name,email,intolerances) VALUES(:n,:c,:f,:l,:e,:i)"),{"n":row["id"],"c":customer_code,"f":first.strip(),"l":last.strip(),"e":email.strip(),"i":intolerances.strip()})
+                            session.commit()
+                        st.success("Partecipante registrato."); st.rerun()
+            except Exception as exc: st.error(f"Gestione partecipanti non disponibile: {exc}")
         if is_portal_admin:
             target=row.get("target_customer") or "ALL"
             target_text="Tutti gli Admin clienti" if target=="ALL" else f"Cliente {target}"
             st.caption(f"Destinatari: {target_text}")
+            with st.expander("Modifica News",expanded=False):
+                edit_title=st.text_input("Titolo",value=row["title"],key=f"edit_news_title_{row['id']}")
+                edit_body=st.text_area("Testo",value=row["body"],key=f"edit_news_body_{row['id']}")
+                edit_featured=st.checkbox("In evidenza",value=bool(row.get("is_featured")),key=f"edit_news_featured_{row['id']}")
+                if st.button("Salva modifiche",type="primary",key=f"save_news_{row['id']}"):
+                    with db_connection().session as session:
+                        session.execute(text("UPDATE commercial_news SET title=:t,body=:b,is_featured=:f,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"t":edit_title.strip(),"b":edit_body.strip(),"f":edit_featured,"id":row["id"]})
+                        session.commit()
+                    st.success("News aggiornata."); st.rerun()
             if st.button("Elimina",key=f"delete_news_{row['id']}"):
                 try:
                     with db_connection().session as session:
@@ -3638,6 +3672,52 @@ def commercial_news_page(user):
                     st.rerun()
                 except Exception as exc:
                     st.error(f"Eliminazione non riuscita: {exc}")
+        st.divider()
+
+
+def appointment_requests_page(user):
+    ensure_commercial_news_table()
+    is_admin=user.get("role")=="admin"
+    st.title("Richiesta appuntamento")
+    st.caption("Proposte di appuntamento tra MD Rappresentanze e gli Admin clienti.")
+    if is_admin:
+        labels={f"{info['name']} · {code}":code for code,info in CLIENTS.items()}
+        with st.form("appointment_admin_form",clear_on_submit=True):
+            selected=st.selectbox("Cliente",list(labels.keys()))
+            title=st.text_input("Oggetto",value="Appuntamento commerciale")
+            day=st.date_input("Data proposta"); tm=st.time_input("Ora proposta")
+            duration=st.number_input("Durata (minuti)",min_value=15,max_value=240,value=60,step=15)
+            notes=st.text_area("Note")
+            submit=st.form_submit_button("Invia richiesta",type="primary")
+        if submit:
+            proposed=datetime.combine(day,tm)
+            with db_connection().session as session:
+                session.execute(text("INSERT INTO customer_appointment_requests(customer_code,title,proposed_at,duration_minutes,notes,created_by) VALUES(:c,:t,:p,:d,:n,:u)"),{"c":labels[selected],"t":title.strip() or "Appuntamento commerciale","p":proposed,"d":int(duration),"n":notes.strip(),"u":user.get("username","")}); session.commit()
+            st.success("Richiesta appuntamento registrata."); st.rerun()
+        with db_connection().session as session:
+            rows=session.execute(text("SELECT * FROM customer_appointment_requests ORDER BY created_at DESC")).mappings().all()
+    else:
+        code=str(user.get("customer_code","")).strip().upper()
+        with db_connection().session as session:
+            rows=session.execute(text("SELECT * FROM customer_appointment_requests WHERE customer_code=:c ORDER BY created_at DESC"),{"c":code}).mappings().all()
+    if not rows: st.info("Nessuna richiesta appuntamento."); return
+    for r in rows:
+        proposed=r.get("customer_proposed_at") or r.get("proposed_at")
+        st.markdown(f"### {r['title']}"); st.write(f"Data e ora: **{proposed.strftime('%d/%m/%Y %H:%M') if hasattr(proposed,'strftime') else proposed}** · Durata: {r['duration_minutes']} min")
+        st.caption(f"Stato: {r['status']}")
+        if r.get("notes"): st.write(r["notes"])
+        if not is_admin and r.get("status") not in {"Confermato","Rifiutato"}:
+            c1,c2=st.columns(2)
+            if c1.button("Conferma",type="primary",key=f"confirm_appt_{r['id']}"):
+                with db_connection().session as session:
+                    session.execute(text("UPDATE customer_appointment_requests SET status='Confermato',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]}); session.commit()
+                st.rerun()
+            with c2.expander("Proponi modifica"):
+                nd=st.date_input("Nuova data",value=proposed.date(),key=f"appt_date_{r['id']}"); nt=st.time_input("Nuova ora",value=proposed.time(),key=f"appt_time_{r['id']}"); nn=st.text_area("Nota",key=f"appt_note_{r['id']}")
+                if st.button("Invia proposta",key=f"appt_modify_{r['id']}"):
+                    with db_connection().session as session:
+                        session.execute(text("UPDATE customer_appointment_requests SET customer_proposed_at=:p,customer_notes=:n,status='Modifica proposta dal cliente',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"p":datetime.combine(nd,nt),"n":nn.strip(),"id":r["id"]}); session.commit()
+                    st.rerun()
         st.divider()
 
 def commercial_agreements_hub(user):
@@ -4172,6 +4252,7 @@ with st.sidebar:
             "Ordini e logistica":["Disponibilità","Ordini Clienti","Conferme Ordine","DDT"],
             "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Aggiorna dati"],
             "NEWS":["Gestione News"],
+            "Appuntamenti":["Richiesta appuntamento"],
             "Accordi commerciali":["Accordi commerciali"],
             "Amministrazione / Sistema":["Stato sincronizzazione Clivet","Gestione PDF conferme","Gestione listini USER","Test notifica Resend"],
         }
@@ -4180,6 +4261,7 @@ with st.sidebar:
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
             "Ordini e logistica":["Disponibilità","Offerte cliente","Conferme Ordine","DDT","Invia Ordine"],
             "NEWS":["News e comunicazioni"],
+            "Appuntamenti":["Richiesta appuntamento"],
             "Accordi commerciali":["Accordi commerciali"],
         }
     st.markdown("**Menu**")
@@ -4227,6 +4309,7 @@ if page=="Gestione clienti": client_management();st.stop()
 if page=="Target annuali": targets_page();st.stop()
 if page=="Gestione PDF conferme": order_pdfs_page();st.stop()
 if page in {"Gestione News","News e comunicazioni"}: commercial_news_page(user);st.stop()
+if page=="Richiesta appuntamento": appointment_requests_page(user);st.stop()
 if page=="Riepilogo vantaggi": benefits_summary_page(user);st.stop()
 if page=="Accordi commerciali": commercial_agreements_hub(user);st.stop()
 if user.get("role")=="admin":
