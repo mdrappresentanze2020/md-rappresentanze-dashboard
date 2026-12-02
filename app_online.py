@@ -3823,9 +3823,10 @@ def appointment_requests_page(user):
             st.dataframe(light_table(pd.DataFrame(summary)),use_container_width=True,hide_index=True)
         else:
             st.info("Nessuna richiesta corrisponde ai filtri selezionati.")
-        with st.expander("Apri dettagli delle richieste",expanded=False):
-            rows=filtered_rows
-    
+        st.caption("Per l'Admin la vista termina qui: usa i filtri per avere subito la situazione complessiva degli appuntamenti.")
+        return
+
+    # Vista Cliente: mantiene il calendario dettagliato approvato.
     for r in rows:
         proposed=r.get("customer_proposed_at") or r.get("proposed_at")
         if not hasattr(proposed,"strftime"):
