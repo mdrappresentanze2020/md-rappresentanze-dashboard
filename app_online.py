@@ -3818,12 +3818,42 @@ def appointment_requests_page(user):
             info=CLIENTS.get(code,{})
             name=info.get("name",code) if isinstance(info,dict) else str(info or code)
             summary.append({"Cliente":name,"Codice":code,"Oggetto":r.get("title") or "","Data":dt.strftime("%d/%m/%Y") if dt else "","Ora":dt.strftime("%H:%M") if dt else "","Durata":f"{r.get('duration_minutes',0)} min","Stato":str(r.get("status") or "Proposto")})
-        st.markdown("### Riepilogo richieste")
+        st.markdown("## Riepilogo richieste appuntamento")
         if summary:
-            st.dataframe(light_table(pd.DataFrame(summary)),use_container_width=True,hide_index=True)
+            status_map={
+                "Proposto":("#ff754f","PROPOSTO"),
+                "Confermato":("#42c98a","CONFERMATO"),
+                "Modifica proposta dal cliente":("#3975d5","MODIFICA CLIENTE"),
+                "Rifiutato":("#c93e4f","RIFIUTATO"),
+            }
+            table_rows=[]
+            for item in summary:
+                color,label=status_map.get(item["Stato"],("#6b7280",str(item["Stato"]).upper()))
+                table_rows.append(
+                    "<tr>"
+                    f"<td>{item['Cliente']}</td>"
+                    f"<td>{item['Oggetto']}</td>"
+                    f"<td>{item['Data']}</td>"
+                    f"<td>{item['Ora']}</td>"
+                    f"<td><span class='appt-dot' style='background:{color}'></span>{label}</td>"
+                    "</tr>"
+                )
+            st.markdown("""
+            <style>
+            .appt-summary-wrap{border:1px solid #d9dde2;border-radius:26px;overflow:hidden;background:#fff;margin:12px 0 18px}
+            .appt-summary-table{width:100%;border-collapse:collapse;font-family:Aptos,'Segoe UI',Arial,sans-serif;font-size:17px}
+            .appt-summary-table th{font-weight:700;text-align:left;background:#fff;color:#2d2d2d;padding:15px 20px;border-right:1px solid #d9dde2;border-bottom:1px solid #d9dde2}
+            .appt-summary-table td{padding:13px 20px;color:#3b3b3b;border-right:1px solid #d9dde2;border-bottom:1px solid #d9dde2;vertical-align:middle}
+            .appt-summary-table th:last-child,.appt-summary-table td:last-child{border-right:none}
+            .appt-summary-table tr:last-child td{border-bottom:none}
+            .appt-dot{display:inline-block;width:19px;height:19px;border-radius:50%;margin-right:10px;vertical-align:-3px;box-shadow:inset 0 0 5px rgba(255,255,255,.55)}
+            @media(max-width:700px){.appt-summary-table{font-size:13px}.appt-summary-table th,.appt-summary-table td{padding:10px 8px}.appt-dot{width:14px;height:14px;margin-right:5px}}
+            </style>
+            """,unsafe_allow_html=True)
+            rows_html="".join(table_rows)
+            st.markdown(f"""<div class="appt-summary-wrap"><table class="appt-summary-table"><thead><tr><th>Cliente</th><th>Oggetto</th><th>Data</th><th>Ora</th><th>Stato</th></tr></thead><tbody>{rows_html}</tbody></table></div>""",unsafe_allow_html=True)
         else:
             st.info("Nessuna richiesta corrisponde ai filtri selezionati.")
-        st.caption("Per l'Admin la vista termina qui: usa i filtri per avere subito la situazione complessiva degli appuntamenti.")
         return
 
     # Vista Cliente: mantiene il calendario dettagliato approvato.
