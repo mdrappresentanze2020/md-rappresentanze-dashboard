@@ -2344,6 +2344,60 @@ def edge_evo_qty_for_discount(discount):
     if d >= 2: return 5
     return 1
 
+
+
+def build_benefits_summary_pdf(customer_name, customer_code, family_rows):
+    """PDF Riepilogo vantaggi: copertina coordinata alle Offerte + sole tabelle riepilogative."""
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.units import mm
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, PageBreak
+    except ModuleNotFoundError:
+        return None
+    buf=io.BytesIO(); styles=getSampleStyleSheet(); blue=colors.HexColor('#0084bb'); pale=colors.HexColor('#cceaf6')
+    doc=SimpleDocTemplate(buf,pagesize=A4,rightMargin=12*mm,leftMargin=12*mm,topMargin=10*mm,bottomMargin=12*mm)
+    story=[]
+
+    # Copertina: stessa impostazione grafica del PDF Offerte.
+    logo=app_asset('logo_md.png')
+    brand=Image(logo,width=58*mm,height=22*mm,kind='proportional') if os.path.exists(logo) else Paragraph('<b>MD Rappresentanze</b>',styles['Heading2'])
+    clivet_path=app_asset('logo_clivet_bianco.png'); mbt_path=app_asset('logo_mbt_climate.png')
+    clivet_logo=Image(clivet_path,width=48*mm,height=12*mm,kind='proportional') if os.path.exists(clivet_path) else Paragraph('<b>CLIVET</b>',styles['Heading2'])
+    mbt_logo=Image(mbt_path,width=48*mm,height=10*mm,kind='proportional') if os.path.exists(mbt_path) else Paragraph('<b>MBT Climate</b>',styles['Heading2'])
+    top=Table([[clivet_logo,mbt_logo]],colWidths=[92*mm,92*mm])
+    top.setStyle(TableStyle([('ALIGN',(0,0),(0,0),'LEFT'),('ALIGN',(1,0),(1,0),'RIGHT'),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(top)
+    story.append(Spacer(1,5*mm))
+    hero_candidates=[app_asset(OFFER_HERO_FILE),app_asset('a_wide_cinematic_architectural_exterior_b61f5126b5.png')]
+    hero_path=next((p for p in hero_candidates if os.path.exists(p)),None)
+    story.append(Image(hero_path,width=186*mm,height=82*mm) if hero_path else Spacer(1,82*mm)); story.append(Spacer(1,7*mm))
+    brand_row=Table([[brand]],colWidths=[184*mm]); brand_row.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'LEFT'),('LEFTPADDING',(0,0),(-1,-1),4),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(brand_row); story.append(Spacer(1,8*mm))
+    safe_customer=str(customer_name or 'Cliente non indicato').replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
+    agency='MD RAPPRESENTANZE SAS DI MAURIZIO D’<wbr/>ALESSANDRO<br/>Via Augusto Mammucari, 25 - 00155 ROMA<br/>Tel. 3348279671'
+    client_block=f'<font color="#0084bb" size="11"><b>Dati cliente</b></font><br/><br/><b>{safe_customer}</b><br/>Codice cliente: {customer_code}'
+    info=Table([[Paragraph('<font color="#0084bb"><b>Riferimento Agenzia</b></font><br/><br/>'+agency,styles['BodyText']),Paragraph(client_block,styles['BodyText'])]],colWidths=[92*mm,92*mm])
+    info.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),4),('RIGHTPADDING',(0,0),(-1,-1),4)])); story.append(info); story.append(Spacer(1,8*mm))
+    story.append(Paragraph('<font color="#0084bb"><b>Riepilogo vantaggi</b></font>',styles['Heading2']))
+    story.append(Paragraph(f'Riepilogo commerciale cliente<br/>Data: {datetime.now().strftime("%d.%m.%Y")}',styles['BodyText']))
+    story.append(PageBreak())
+
+    # Pagine successive: soltanto tabelle riepilogative.
+    story.append(Paragraph('<font color="#0084bb"><b>Riepilogo vantaggi</b></font>',ParagraphStyle('benefit_title',parent=styles['Heading1'],fontSize=18,leading=22,spaceAfter=6)))
+    story.append(Paragraph(f'<b>{safe_customer}</b> &nbsp;&nbsp; Codice: {customer_code}',styles['BodyText'])); story.append(Spacer(1,6*mm))
+    data=[[Paragraph('<b>FAMIGLIA</b>',styles['Normal']),Paragraph('<b>QUANTITÀ</b>',styles['Normal']),Paragraph('<b>PREMI Q1</b>',styles['Normal']),Paragraph('<b>TOTALE NETTO Q1</b>',styles['Normal'])]]
+    for row in family_rows:
+        data.append([str(row.get('famiglia','')),str(row.get('quantita',0)),euro(float(row.get('premi',0) or 0)),euro(float(row.get('totale',0) or 0))])
+    if len(data)==1:
+        data.append(['Nessun ordine valorizzato','','',''])
+    tab=Table(data,repeatRows=1,colWidths=[76*mm,28*mm,40*mm,40*mm])
+    tab.setStyle(TableStyle([
+        ('BACKGROUND',(0,0),(-1,0),pale),('TEXTCOLOR',(0,0),(-1,0),colors.black),('LINEBELOW',(0,0),(-1,0),.8,colors.black),
+        ('VALIGN',(0,0),(-1,-1),'MIDDLE'),('ALIGN',(1,1),(-1,-1),'RIGHT'),('LEFTPADDING',(0,0),(-1,-1),4),('RIGHTPADDING',(0,0),(-1,-1),4),
+        ('TOPPADDING',(0,0),(-1,-1),6),('BOTTOMPADDING',(0,0),(-1,-1),6),('GRID',(0,0),(-1,-1),.35,colors.HexColor('#d7dde5'))
+    ])); story.append(tab)
+    doc.build(story); return buf.getvalue()
+
 def benefits_summary_page(user):
     st.markdown("""
     <style>
@@ -2613,6 +2667,11 @@ def benefits_summary_page(user):
     r3.metric("Famiglie con ordini",ordered_families)
 
     customer_name=CLIENTS.get(code,{}).get("name",code)
+    benefits_pdf=build_benefits_summary_pdf(customer_name,code,print_family_rows)
+    if benefits_pdf:
+        st.download_button("Scarica PDF riepilogo",data=benefits_pdf,file_name=f"Riepilogo_vantaggi_{code}.pdf",mime="application/pdf",type="primary",key="benefits_summary_pdf")
+    else:
+        st.warning("Generazione PDF non disponibile: manca reportlab nell'ambiente Streamlit.")
     print_rows_html="".join(
         f"<tr><td>{r['famiglia']}</td><td>{r['quantita']}</td><td>{euro(r['premi'])}</td><td>{euro(r['totale'])}</td></tr>"
         for r in print_family_rows
