@@ -2383,8 +2383,8 @@ def build_benefits_summary_pdf(customer_name, customer_code, family_tables):
     story.append(PageBreak())
 
     # Pagine successive: tabelle dettagliate identiche al riepilogo mostrato nel portale.
-    header_style=ParagraphStyle('benefit_th',parent=styles['Normal'],fontSize=5.5,leading=6.6,textColor=colors.whitesmoke)
-    cell_style=ParagraphStyle('benefit_td',parent=styles['Normal'],fontSize=5.3,leading=6.4,textColor=colors.black)
+    header_style=ParagraphStyle('benefit_th',parent=styles['Normal'],fontSize=4.7,leading=5.6,textColor=colors.white)
+    cell_style=ParagraphStyle('benefit_td',parent=styles['Normal'],fontSize=4.6,leading=5.5,textColor=colors.black)
     caption_style=ParagraphStyle('benefit_caption',parent=styles['BodyText'],fontSize=8.5,leading=10.5,textColor=colors.HexColor('#777777'),spaceAfter=4)
     section_style=ParagraphStyle('benefit_section',parent=styles['Heading3'],fontSize=12,leading=14,textColor=colors.black,backColor=colors.HexColor('#fff2d8'),borderColor=colors.HexColor('#f3b45b'),borderWidth=.6,borderPadding=5,spaceAfter=4)
     for idx,section in enumerate(family_tables):
@@ -2414,10 +2414,10 @@ def build_benefits_summary_pdf(customer_name, customer_code, family_tables):
         total_w=sum(weights); widths=[usable*w/total_w for w in weights]
         tab=Table(pdf_data,repeatRows=1,colWidths=widths)
         tab.setStyle(TableStyle([
-            ('BACKGROUND',(0,0),(-1,0),colors.HexColor('#242424')),('TEXTCOLOR',(0,0),(-1,0),colors.whitesmoke),
-            ('GRID',(0,0),(-1,-1),.35,colors.HexColor('#555555')),('VALIGN',(0,0),(-1,-1),'MIDDLE'),
-            ('ALIGN',(1,1),(-1,-1),'RIGHT'),('LEFTPADDING',(0,0),(-1,-1),3),('RIGHTPADDING',(0,0),(-1,-1),3),
-            ('TOPPADDING',(0,0),(-1,-1),3),('BOTTOMPADDING',(0,0),(-1,-1),3),('BACKGROUND',(0,1),(-1,-1),colors.HexColor('#f7f7f7'))
+            ('BACKGROUND',(0,0),(-1,0),blue),('TEXTCOLOR',(0,0),(-1,0),colors.white),
+            ('GRID',(0,0),(-1,-1),.30,colors.HexColor('#7fbfd9')),('VALIGN',(0,0),(-1,-1),'MIDDLE'),
+            ('ALIGN',(1,1),(-1,-1),'RIGHT'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
+            ('TOPPADDING',(0,0),(-1,-1),2),('BOTTOMPADDING',(0,0),(-1,-1),2),('BACKGROUND',(0,1),(-1,-1),colors.HexColor('#f7f7f7'))
         ])); story.append(tab)
     doc.build(story); return buf.getvalue()
 
