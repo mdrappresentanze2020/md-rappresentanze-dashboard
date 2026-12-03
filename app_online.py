@@ -3533,9 +3533,9 @@ def admin_orders_control_page():
     <style>
     /* Filtri/ordini a pulsanti azzurri come i pulsanti di download */
     div[class*="st-key-orders_customer_btn_"] button,div[class*="st-key-orders_status_btn_"] button,div[class*="st-key-order_pick_"] button{
-      background:#0f88b5!important;background-color:#0f88b5!important;color:#ffffff!important;-webkit-text-fill-color:#ffffff!important;border:1px solid #0f88b5!important;box-shadow:none!important}
-    div[class*="st-key-orders_customer_btn_"] button *,div[class*="st-key-orders_status_btn_"] button *,div[class*="st-key-order_pick_"] button *{color:#ffffff!important;-webkit-text-fill-color:#ffffff!important}
-    div[class*="st-key-orders_customer_btn_"] button:hover,div[class*="st-key-orders_status_btn_"] button:hover,div[class*="st-key-order_pick_"] button:hover{background:#08749b!important;background-color:#08749b!important}
+      background:#ffffff!important;background-color:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;border-radius:8px!important;box-shadow:none!important;min-height:44px!important}
+    div[class*="st-key-orders_customer_btn_"] button *,div[class*="st-key-orders_status_btn_"] button *,div[class*="st-key-order_pick_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[class*="st-key-orders_customer_btn_"] button:hover,div[class*="st-key-orders_status_btn_"] button:hover,div[class*="st-key-order_pick_"] button:hover{background:#eef8fc!important;background-color:#eef8fc!important;border-color:#066b93!important}
 
         /* Ordini Clienti: nessuna barra o tabella nera */
     div[class*="st-key-orders_customer_filter"] [data-baseweb="select"] > div,
