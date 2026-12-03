@@ -3755,6 +3755,21 @@ def send_booking_cart_email(user,items,notes):
 
 def booking_requests_page(user):
     ensure_booking_persistence_tables()
+    st.markdown("""
+    <style>
+    /* Richieste prenotazione: nessun riquadro o intestazione nera */
+    [data-testid="stExpander"]{background:#ffffff!important;border:1px solid #d7dde3!important;border-radius:10px!important;box-shadow:none!important}
+    [data-testid="stExpander"] details,[data-testid="stExpander"] summary{background:#ffffff!important;color:#17212b!important}
+    [data-testid="stExpander"] summary *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+    [data-testid="stDataFrame"]{background:#ffffff!important}
+    [data-testid="stDataFrame"] *{--gdg-bg-cell:#ffffff!important;--gdg-bg-header:#edf7fb!important;--gdg-text-dark:#17212b!important}
+    [data-testid="stAlert"]{background:#eef8fc!important;color:#17212b!important;border:1px solid #b9dff2!important}
+    [data-testid="stAlert"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+    div[class*="st-key-booking_confirm_"] button,div[class*="st-key-booking_cancel_"] button{
+      background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important}
+    div[class*="st-key-booking_confirm_"] button *,div[class*="st-key-booking_cancel_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    </style>
+    """,unsafe_allow_html=True)
     is_admin=user.get("role")=="admin"
     st.title("Richieste prenotazione")
     st.caption("Verifica la disponibilità reale e restituisci al cliente l'esito della richiesta.")
