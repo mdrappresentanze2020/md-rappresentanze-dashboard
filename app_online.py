@@ -2765,6 +2765,8 @@ def ensure_customer_orders_tables():
                 id BIGSERIAL PRIMARY KEY,customer_code TEXT NOT NULL,reference TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',
                 catalog TEXT NOT NULL DEFAULT 'HOME / SPLIT',filename TEXT NOT NULL,content BYTEA NOT NULL,status TEXT NOT NULL DEFAULT 'Ricevuto',created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
             session.execute(text("ALTER TABLE customer_pdf_orders ADD COLUMN IF NOT EXISTS catalog TEXT NOT NULL DEFAULT 'HOME / SPLIT'"))
+            session.execute(text("ALTER TABLE customer_pdf_orders ADD COLUMN IF NOT EXISTS processed_at TIMESTAMP NULL"))
+            session.execute(text("UPDATE customer_pdf_orders SET status='Da lavorare' WHERE status IS NULL OR status='Ricevuto'"))
             session.execute(text("""CREATE TABLE IF NOT EXISTS order_price_lists(
                 catalog TEXT NOT NULL,product_code TEXT NOT NULL,model TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '',
                 list_price NUMERIC NOT NULL DEFAULT 0,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -2789,8 +2791,8 @@ def load_customer_pdf_orders(code=None):
     def operation(connection):
         with connection.session as session:
             if code:
-                return session.execute(text("SELECT id,customer_code,reference,notes,catalog,filename,content,status,created_at FROM customer_pdf_orders WHERE customer_code=:code ORDER BY created_at DESC"),{"code":code}).mappings().all()
-            return session.execute(text("SELECT id,customer_code,reference,notes,catalog,filename,content,status,created_at FROM customer_pdf_orders ORDER BY created_at DESC")).mappings().all()
+                return session.execute(text("SELECT id,customer_code,reference,notes,catalog,filename,content,status,created_at,processed_at FROM customer_pdf_orders WHERE customer_code=:code ORDER BY created_at DESC"),{"code":code}).mappings().all()
+            return session.execute(text("SELECT id,customer_code,reference,notes,catalog,filename,content,status,created_at,processed_at FROM customer_pdf_orders ORDER BY created_at DESC")).mappings().all()
     return run_db_with_retry(operation)
 
 def load_xml_mappings():
@@ -3426,7 +3428,7 @@ def send_order_page(user):
     orders=load_customer_pdf_orders(code)
     if orders:
         st.subheader('Storico ordini inviati')
-        st.dataframe(light_table(pd.DataFrame([{'Data':r['created_at'],'Catalogo':r.get('catalog','HOME / SPLIT'),'Riferimento':r['reference'],'File':r['filename'],'Stato':r['status']} for r in orders])),use_container_width=True,hide_index=True)
+        st.dataframe(light_table(pd.DataFrame([{'Data arrivo':r['created_at'],'Catalogo':r.get('catalog','HOME / SPLIT'),'Riferimento':r['reference'],'File':r['filename'],'Stato':'🟢 LAVORATO' if str(r.get('status') or '').lower()=='lavorato' else '🔴 DA LAVORARE','Data lavorazione':r.get('processed_at') or '-'} for r in orders])),use_container_width=True,hide_index=True)
         choices={f"{r['reference'] or r['filename']} · {r['created_at']}":r for r in orders}
         selected_order=choices[st.selectbox('Seleziona ordine da cancellare',list(choices.keys()),key='client_delete_order_select')]
         confirm_client=st.checkbox('Confermo di voler cancellare definitivamente questo ordine',key=f"client_delete_confirm_{selected_order['id']}")
@@ -3508,8 +3510,31 @@ def admin_orders_control_page():
     st.caption('Documento originale e decodifica sono riuniti nella stessa pagina. Controlla e correggi prima di esportare i codici.')
     orders=load_customer_pdf_orders()
     if not orders:st.info('Nessun ordine cliente disponibile.');return
-    labels={f"{CLIENTS.get(r['customer_code'],{}).get('name',r['customer_code'])} · {r.get('catalog','HOME / SPLIT')} · {r['reference'] or r['filename']}":r for r in orders}
+    customer_options={'Tutti i clienti':None}
+    for r in orders:
+        name=CLIENTS.get(r['customer_code'],{}).get('name',r['customer_code'])
+        customer_options[f"{name} · {r['customer_code']}"]=r['customer_code']
+    f1,f2=st.columns([2,1])
+    selected_customer=f1.selectbox('Cliente',list(customer_options.keys()),key='orders_customer_filter')
+    status_filter=f2.selectbox('Stato',['Tutti','Da lavorare','Lavorato'],key='orders_status_filter')
+    filtered_orders=[r for r in orders if (customer_options[selected_customer] is None or r['customer_code']==customer_options[selected_customer]) and (status_filter=='Tutti' or str(r.get('status') or 'Da lavorare').lower()==status_filter.lower())]
+    if not filtered_orders: st.info('Nessun ordine corrisponde ai filtri selezionati.');return
+    pending_count=sum(1 for r in orders if str(r.get('status') or 'Da lavorare').lower()!='lavorato')
+    done_count=len(orders)-pending_count
+    m1,m2=st.columns(2);m1.metric('Da lavorare',pending_count);m2.metric('Lavorati',done_count)
+    labels={f"{'🟢' if str(r.get('status') or '').lower()=='lavorato' else '🔴'} {CLIENTS.get(r['customer_code'],{}).get('name',r['customer_code'])} · Arrivo {r['created_at']} · {r.get('catalog','HOME / SPLIT')} · {r['reference'] or r['filename']}":r for r in filtered_orders}
     selected=labels[st.selectbox('Ordine cliente',list(labels.keys()),key='unified_order_select')]
+    current_done=str(selected.get('status') or '').lower()=='lavorato'
+    st.markdown(f"**Stato:** {'🟢 LAVORATO' if current_done else '🔴 DA LAVORARE'} · **Data arrivo:** {selected.get('created_at')}"+(f" · **Data lavorazione:** {selected.get('processed_at')}" if selected.get('processed_at') else ''))
+    if st.button('Imposta DA LAVORARE' if current_done else 'Imposta LAVORATO',key=f"order_worked_{selected['id']}"):
+        new_status='Da lavorare' if current_done else 'Lavorato'
+        with db_connection().session as session:
+            session.execute(text("UPDATE customer_pdf_orders SET status=:s,processed_at=CASE WHEN :s='Lavorato' THEN CURRENT_TIMESTAMP ELSE NULL END WHERE id=:id"),{'s':new_status,'id':selected['id']});session.commit()
+        if new_status=='Lavorato':
+            detail=f"Ordine {selected.get('reference') or selected.get('filename')} lavorato"
+            create_portal_notification('ordine_lavorato',selected['customer_code'],'Ordine lavorato',detail,'Invia Ordine',f"ordine_lavorato:{selected['id']}")
+            send_client_portal_alert(selected['customer_code'],'Il tuo ordine è stato lavorato')
+        st.rerun()
     catalog=selected.get('catalog') or 'HOME / SPLIT'; customer=CLIENTS.get(selected['customer_code'],{}).get('name',selected['customer_code'])
     st.info(f'Cliente: {customer} | Catalogo indicato dal cliente: {catalog} | Verifica automatica: HOME / SPLIT + VRF | File: {selected["filename"]}')
     detected,error=enrich_order_rows(bytes(selected['content']),catalog,selected['customer_code'])
