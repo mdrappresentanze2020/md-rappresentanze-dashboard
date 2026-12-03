@@ -3542,6 +3542,21 @@ def admin_orders_control_page():
     [data-testid="stAlert"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
     div[class*="st-key-order_worked_"] button{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important}
     div[class*="st-key-order_worked_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    /* Override definitivo BaseWeb select: contenitore interno, valore, icona e menu */
+    div[data-baseweb="select"],div[data-baseweb="select"] > div,
+    div[data-baseweb="select"] div[role="button"],
+    div[data-baseweb="select"] div[aria-haspopup="listbox"]{
+      background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important;
+      border-color:#aeb7c2!important;box-shadow:none!important;
+    }
+    div[data-baseweb="select"] span,div[data-baseweb="select"] input,div[data-baseweb="select"] div{
+      color:#17212b!important;-webkit-text-fill-color:#17212b!important;
+    }
+    div[data-baseweb="select"] svg{fill:#17212b!important;color:#17212b!important}
+    body div[data-baseweb="popover"],body div[data-baseweb="menu"],body ul[role="listbox"],body li[role="option"]{
+      background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important;
+    }
+    body li[role="option"]:hover{background:#eaf6fb!important;background-color:#eaf6fb!important}
     </style>
     """,unsafe_allow_html=True)
     st.title('Ordini Clienti')
