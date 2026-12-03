@@ -3665,7 +3665,15 @@ def ensure_booking_persistence_tables():
                 notes TEXT NOT NULL DEFAULT '',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 expires_at TIMESTAMP NOT NULL,
-                email_result TEXT NOT NULL DEFAULT '')"""))
+                email_result TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'Da verificare',
+                confirmed_items_json TEXT NULL,
+                admin_notes TEXT NOT NULL DEFAULT '',
+                processed_at TIMESTAMP NULL)"""))
+            session.execute(text("ALTER TABLE availability_booking_requests ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'Da verificare'"))
+            session.execute(text("ALTER TABLE availability_booking_requests ADD COLUMN IF NOT EXISTS confirmed_items_json TEXT NULL"))
+            session.execute(text("ALTER TABLE availability_booking_requests ADD COLUMN IF NOT EXISTS admin_notes TEXT NOT NULL DEFAULT ''"))
+            session.execute(text("ALTER TABLE availability_booking_requests ADD COLUMN IF NOT EXISTS processed_at TIMESTAMP NULL"))
             session.commit()
     return run_db_with_retry(operation)
 
@@ -3749,35 +3757,70 @@ def booking_requests_page(user):
     ensure_booking_persistence_tables()
     is_admin=user.get("role")=="admin"
     st.title("Richieste prenotazione")
-    st.caption("Richieste inviate dai clienti dalla sezione Disponibilità.")
+    st.caption("Verifica la disponibilità reale e restituisci al cliente l'esito della richiesta.")
     code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
     with db_connection().session as session:
         if is_admin:
-            rows=session.execute(text("SELECT id,customer_code,items_json,notes,created_at,expires_at,email_result FROM availability_booking_requests ORDER BY created_at DESC LIMIT 300")).mappings().all()
+            rows=session.execute(text("SELECT * FROM availability_booking_requests ORDER BY created_at DESC LIMIT 300")).mappings().all()
         else:
-            rows=session.execute(text("SELECT id,customer_code,items_json,notes,created_at,expires_at,email_result FROM availability_booking_requests WHERE customer_code=:c ORDER BY created_at DESC LIMIT 100"),{"c":code}).mappings().all()
+            rows=session.execute(text("SELECT * FROM availability_booking_requests WHERE customer_code=:c ORDER BY created_at DESC LIMIT 100"),{"c":code}).mappings().all()
     if not rows:
         st.info("Nessuna richiesta di prenotazione registrata."); return
+    status_colors={"Da verificare":"#f28c45","Accettata":"#2e9d64","Accettata parzialmente":"#087dac","Annullata":"#c93e4f"}
     for r in rows:
         r_code=str(r.get("customer_code") or "").strip().upper(); customer=CLIENTS.get(r_code,{}).get("name",r_code)
-        try: items=json.loads(r.get("items_json") or "[]")
-        except Exception: items=[]
-        created=r.get("created_at"); expires=r.get("expires_at")
+        try: requested=json.loads(r.get("items_json") or "[]")
+        except Exception: requested=[]
+        try: confirmed=json.loads(r.get("confirmed_items_json") or "[]") if r.get("confirmed_items_json") else None
+        except Exception: confirmed=None
+        status=str(r.get("status") or "Da verificare")
         title=f"{customer} · Richiesta #{r['id']}" if is_admin else f"Richiesta #{r['id']}"
         with st.expander(title,expanded=False):
-            st.caption(f"Inviata: {created} · Scadenza: {expires}")
+            color=status_colors.get(status,"#6b7280")
+            st.markdown(f"<span style='background:{color};color:white;padding:5px 12px;border-radius:999px;font-weight:800'>{html.escape(status)}</span>",unsafe_allow_html=True)
+            st.caption(f"Inviata: {r.get('created_at')} · Scadenza originale: {r.get('expires_at')}")
             if r.get("notes"): st.info(str(r["notes"]))
-            if items:
-                df=pd.DataFrame(items)
-                if "codice" in df.columns:
-                    df["modello"]=df["codice"].astype(str).str.strip().map(PRODUCT_MODEL_MAP).fillna("")
-                elif "modello" not in df.columns:
-                    df["modello"]=""
-                preferred=[c for c in ["codice","modello","descrizione","quantita","nota"] if c in df.columns]
-                if preferred: df=df[preferred]
-                df=df.rename(columns={"codice":"Codice","modello":"Modello","descrizione":"Descrizione","quantita":"Quantità","nota":"Nota"})
-                st.dataframe(light_table(df),use_container_width=True,hide_index=True)
-            else: st.write("Nessun prodotto disponibile nel dettaglio.")
+            if is_admin and status=="Da verificare":
+                st.markdown("**Verifica quantità realmente prenotabili**")
+                confirmed_rows=[]
+                for i,item in enumerate(requested):
+                    req_qty=int(item.get("quantita",0) or 0)
+                    c1,c2,c3=st.columns([5,2,2])
+                    c1.write(f"**{item.get('codice','')} · {item.get('modello','')}**")
+                    c2.write(f"Richiesti: **{req_qty}**")
+                    accepted=c3.number_input("Confermati",min_value=0,max_value=req_qty,value=req_qty,step=1,key=f"booking_accept_qty_{r['id']}_{i}",label_visibility="collapsed")
+                    row=dict(item); row["quantita_confermata"]=int(accepted); confirmed_rows.append(row)
+                admin_note=st.text_area("Nota di conferma al cliente",key=f"booking_admin_note_{r['id']}")
+                requested_total=sum(int(x.get("quantita",0) or 0) for x in requested)
+                accepted_total=sum(int(x.get("quantita_confermata",0) or 0) for x in confirmed_rows)
+                suggested="Accettata" if accepted_total==requested_total and requested_total>0 else ("Annullata" if accepted_total==0 else "Accettata parzialmente")
+                st.caption(f"Esito calcolato in base alle quantità: {suggested}")
+                b1,b2=st.columns(2)
+                if b1.button("Conferma esito e avvisa cliente",type="primary",use_container_width=True,key=f"booking_confirm_{r['id']}"):
+                    with db_connection().session as session:
+                        session.execute(text("UPDATE availability_booking_requests SET status=:s,confirmed_items_json=:j,admin_notes=:n,processed_at=CURRENT_TIMESTAMP WHERE id=:id"),{"s":suggested,"j":json.dumps(confirmed_rows,ensure_ascii=False),"n":admin_note.strip(),"id":r["id"]}); session.commit()
+                    detail=f"Richiesta #{r['id']} · {suggested} · {accepted_total}/{requested_total} pezzi confermati"
+                    create_portal_notification("prenotazione_cliente",r_code,f"Prenotazione {suggested.lower()}",detail,"Richieste prenotazione",f"prenotazione_esito:{r['id']}:{suggested}")
+                    send_client_portal_alert(r_code,f"Esito richiesta prenotazione: {suggested}")
+                    st.success("Esito salvato e cliente avvisato."); st.rerun()
+                if b2.button("Annulla interamente",use_container_width=True,key=f"booking_cancel_{r['id']}"):
+                    cancelled=[]
+                    for item in requested:
+                        row=dict(item); row["quantita_confermata"]=0; cancelled.append(row)
+                    with db_connection().session as session:
+                        session.execute(text("UPDATE availability_booking_requests SET status='Annullata',confirmed_items_json=:j,admin_notes=:n,processed_at=CURRENT_TIMESTAMP WHERE id=:id"),{"j":json.dumps(cancelled,ensure_ascii=False),"n":admin_note.strip(),"id":r["id"]}); session.commit()
+                    create_portal_notification("prenotazione_cliente",r_code,"Prenotazione annullata",f"Richiesta #{r['id']}","Richieste prenotazione",f"prenotazione_esito:{r['id']}:annullata")
+                    send_client_portal_alert(r_code,"Esito richiesta prenotazione: Annullata")
+                    st.rerun()
+            else:
+                display_items=confirmed if confirmed is not None else requested
+                if display_items:
+                    data=[]
+                    for item in display_items:
+                        data.append({"Codice":item.get("codice",""),"Modello":item.get("modello",""),"Richiesti":item.get("quantita",0),"Confermati":item.get("quantita_confermata",item.get("quantita",0) if status=="Accettata" else "")})
+                    st.dataframe(light_table(pd.DataFrame(data)),use_container_width=True,hide_index=True)
+                if r.get("admin_notes"): st.info(f"Nota MD: {r['admin_notes']}")
+                if r.get("processed_at"): st.caption(f"Esito comunicato: {r['processed_at']}")
 
 def availability_page(user):
     st.title('Verifica disponibilità')
