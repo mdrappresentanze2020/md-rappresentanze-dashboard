@@ -3456,7 +3456,10 @@ def admin_notifications_page(user):
                 ok,result=send_unread_reminder_email(admin_email,"TEST promemoria portale MD - avvisi non letti","Test promemoria avvisi non letti",unread_rows)
                 if ok: st.success(f"Email di test accettata da Resend. ID invio: {result}")
                 else: st.error(f"Invio email non riuscito: {result}")
-    if not rows: st.info("Nessuna notifica."); return
+    if not rows:
+        st.info("Nessuna notifica.")
+        customer_chat_panel(user)
+        return
     read_rows=[r for r in rows if bool(r.get("is_read"))]
     if read_rows:
         st.markdown("### Gestione notifiche lette")
