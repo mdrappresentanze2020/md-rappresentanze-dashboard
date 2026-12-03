@@ -3102,6 +3102,8 @@ def ensure_portal_notifications_table():
                 id SERIAL PRIMARY KEY,kind TEXT NOT NULL,customer_code TEXT,title TEXT NOT NULL,detail TEXT,
                 target_page TEXT,source_key TEXT UNIQUE,is_read BOOLEAN NOT NULL DEFAULT FALSE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,read_at TIMESTAMP NULL)"""))
+            session.execute(text("ALTER TABLE portal_notifications ADD COLUMN IF NOT EXISTS reminder_24_sent_at TIMESTAMP NULL"))
+            session.execute(text("ALTER TABLE portal_notifications ADD COLUMN IF NOT EXISTS reminder_48_sent_at TIMESTAMP NULL"))
             # Recupera anche le richieste appuntamento create prima dell'introduzione della campanella.
             session.execute(text("""INSERT INTO portal_notifications(kind,customer_code,title,detail,target_page,source_key,is_read,created_at)
                 SELECT 'appuntamento',a.customer_code,'Nuova richiesta appuntamento',
@@ -3125,6 +3127,55 @@ def create_portal_notification(kind,customer_code,title,detail,target_page,sourc
             session.commit()
     except Exception:
         pass
+
+
+def send_unread_reminder_email(recipient, subject, heading, rows):
+    settings=st.secrets.get("resend",{})
+    api_key=str(settings.get("api_key","")).strip(); sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
+    if not api_key or not recipient or not rows: return False,"Configurazione incompleta"
+    items="".join(f"<li><b>{r.get('title','Avviso')}</b> - {r.get('detail','')}</li>" for r in rows)
+    payload={"from":sender,"to":[recipient],"subject":subject,"html":f"<div style='font-family:Arial,sans-serif;color:#222'><h2 style='color:#087dac'>{heading}</h2><p>Nel portale risultano avvisi ancora da leggere:</p><ul>{items}</ul><p>Accedi al portale MD Rappresentanze per visualizzarli.</p></div>"}
+    try:
+        req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode("utf-8"),headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json"},method="POST")
+        with urllib.request.urlopen(req,timeout=25) as response: body=json.loads(response.read().decode("utf-8"))
+        return True,body.get("id","")
+    except Exception as exc: return False,f"{type(exc).__name__}: {exc}"
+
+def process_unread_notification_reminders():
+    """Promemoria 24h e 48h; idempotenti grazie ai timestamp nel DB."""
+    ensure_portal_notifications_table()
+    now=datetime.now()
+    try:
+        with db_connection().session as session:
+            rows=session.execute(text("SELECT * FROM portal_notifications WHERE is_read=FALSE AND created_at <= CURRENT_TIMESTAMP - INTERVAL '24 hours' ORDER BY created_at")).mappings().all()
+    except Exception:
+        return
+    if not rows: return
+    for hours,col in [(24,"reminder_24_sent_at"),(48,"reminder_48_sent_at")]:
+        due=[]
+        for r in rows:
+            created=r.get("created_at")
+            if not hasattr(created,"timestamp"): continue
+            age=(now-created).total_seconds()/3600
+            if age>=hours and not r.get(col): due.append(r)
+        if not due: continue
+        # Admin MD: un solo riepilogo per scadenza.
+        settings=st.secrets.get("resend",{})
+        admin_email=str(settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com"))).strip()
+        ok,_=send_unread_reminder_email(admin_email,f"Promemoria portale MD - avvisi non letti da {hours} ore",f"Promemoria avvisi non letti ({hours} ore)",due)
+        if ok:
+            ids=[int(r["id"]) for r in due]
+            with db_connection().session as session:
+                session.execute(text(f"UPDATE portal_notifications SET {col}=CURRENT_TIMESTAMP WHERE id = ANY(:ids)"),{"ids":ids}); session.commit()
+        # Clienti: riepilogo separato per cliente, soltanto dei propri avvisi.
+        by_client={}
+        for r in due:
+            code=str(r.get("customer_code") or "").strip().upper()
+            if code: by_client.setdefault(code,[]).append(r)
+        for code,client_rows in by_client.items():
+            email=customer_order_email(code)
+            if not email: continue
+            send_unread_reminder_email(email,f"Promemoria: avvisi non letti nel portale MD ({hours} ore)","Hai avvisi ancora da leggere",client_rows)
 
 def admin_notifications_page(user):
     ensure_portal_notifications_table()
@@ -4743,6 +4794,10 @@ if not st.session_state.user:
     st.stop()
 
 user=st.session_state.user
+_last_reminder_check=float(st.session_state.get("last_notification_reminder_check",0) or 0)
+if time.time()-_last_reminder_check>3600:
+    process_unread_notification_reminders()
+    st.session_state["last_notification_reminder_check"]=time.time()
 with st.sidebar:
     st.image("logo_md.png",use_container_width=True)
     st.write(f"Utente: **{user['username']}**")
