@@ -4204,7 +4204,7 @@ def appointment_requests_page(user):
             table_rows=[]
             for item in summary:
                 color,label=status_map.get(item["Stato"],("#6b7280",str(item["Stato"]).upper()))
-                table_rows.append("<tr>"+f"<td>{item['Cliente']}</td>"+f"<td>{item['Oggetto']}</td>"+f"<td>{item['Modelli']}</td>"+f"<td>{item['Data']}</td>"+f"<td>{item['Ora']}</td>"+f"<td><span class='appt-dot' style='background:{color}'></span>{label}</td>"+"</tr>")
+                table_rows.append("<tr>"+f"<td>{item['Cliente']}</td>"+f"<td>{item['Oggetto']}</td>"+f"<td>{item['Data']}</td>"+f"<td>{item['Ora']}</td>"+f"<td><span class='appt-dot' style='background:{color}'></span>{label}</td>"+"</tr>")
             st.markdown("""
             <style>
             .appt-summary-wrap{border:1px solid #d9dde2;border-radius:26px;overflow:hidden;background:#fff;margin:12px 0 18px}
@@ -4218,7 +4218,7 @@ def appointment_requests_page(user):
             </style>
             """,unsafe_allow_html=True)
             rows_html="".join(table_rows)
-            st.markdown(f"""<div class="appt-summary-wrap"><table class="appt-summary-table"><thead><tr><th>Cliente</th><th>Oggetto</th><th>Modelli</th><th>Data</th><th>Ora</th><th>Stato</th></tr></thead><tbody>{rows_html}</tbody></table></div>""",unsafe_allow_html=True)
+            st.markdown(f"""<div class="appt-summary-wrap"><table class="appt-summary-table"><thead><tr><th>Cliente</th><th>Oggetto</th><th>Data</th><th>Ora</th><th>Stato</th></tr></thead><tbody>{rows_html}</tbody></table></div>""",unsafe_allow_html=True)
         else:
             st.info("Nessuna richiesta corrisponde ai filtri selezionati.")
 
