@@ -3136,10 +3136,20 @@ def send_unread_reminder_email(recipient, subject, heading, rows):
     items="".join(f"<li><b>{r.get('title','Avviso')}</b> - {r.get('detail','')}</li>" for r in rows)
     payload={"from":sender,"to":[recipient],"subject":subject,"html":f"<div style='font-family:Arial,sans-serif;color:#222'><h2 style='color:#087dac'>{heading}</h2><p>Nel portale risultano avvisi ancora da leggere:</p><ul>{items}</ul><p>Accedi al portale MD Rappresentanze per visualizzarli.</p></div>"}
     try:
-        req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode("utf-8"),headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json"},method="POST")
-        with urllib.request.urlopen(req,timeout=25) as response: body=json.loads(response.read().decode("utf-8"))
-        return True,body.get("id","")
-    except Exception as exc: return False,f"{type(exc).__name__}: {exc}"
+        req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode("utf-8"),headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json","User-Agent":"MD-Rappresentanze-Dashboard/Reminder-Test"},method="POST")
+        with urllib.request.urlopen(req,timeout=25) as response:
+            raw=response.read().decode("utf-8")
+            body=json.loads(raw) if raw else {}
+            status=getattr(response,"status",200)
+        email_id=body.get("id","")
+        return True,f"HTTP {status} | ID: {email_id} | From: {sender} | To: {recipient}"
+    except urllib.error.HTTPError as exc:
+        error_body=exc.read().decode("utf-8","ignore")
+        return False,f"HTTP {exc.code} | From: {sender} | To: {recipient} | Risposta Resend: {error_body or exc.reason}"
+    except urllib.error.URLError as exc:
+        return False,f"Errore di rete prima di Resend: {exc.reason} | From: {sender} | To: {recipient}"
+    except Exception as exc:
+        return False,f"Errore locale prima/durante l'invio: {type(exc).__name__}: {exc} | From: {sender} | To: {recipient}"
 
 def process_unread_notification_reminders():
     """Promemoria 24h e 48h; idempotenti grazie ai timestamp nel DB."""
@@ -3213,7 +3223,11 @@ def admin_notifications_page(user):
         settings=st.secrets.get("resend",{})
         admin_email=str(settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com"))).strip()
         unread_rows=[r for r in rows if not r.get("is_read")]
+        configured_sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
+        configured_key=str(settings.get("api_key","")).strip()
         st.caption(f"Email promemoria Admin configurata: {admin_email or 'NON CONFIGURATA'}")
+        st.caption(f"Mittente effettivo letto dai Secrets: {configured_sender}")
+        st.caption(f"Chiave API rilevata: {'Sì' if configured_key.startswith('re_') else 'No / formato non valido'}")
         if st.button("Invia ora email promemoria di test",key="test_admin_reminder",use_container_width=True):
             if not unread_rows:
                 st.warning("Non ci sono notifiche non lette da inserire nel promemoria.")
