@@ -5458,6 +5458,18 @@ with st.sidebar:
         if st.button(f"🔔 Notifiche ({unread})",use_container_width=True,key="portal_notifications_bell"):
             st.session_state["sidebar_selected_page"]="Notifiche"
             st.rerun()
+        ensure_customer_chat_table()
+        try:
+            with db_connection().session as session:
+                if user.get("role")=="admin":
+                    chat_unread=int(session.execute(text("SELECT COUNT(*) FROM customer_chat_messages WHERE sender_role='cliente' AND is_read_by_admin=FALSE")).scalar() or 0)
+                else:
+                    chat_code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
+                    chat_unread=int(session.execute(text("SELECT COUNT(*) FROM customer_chat_messages WHERE customer_code=:c AND sender_role='admin' AND is_read_by_customer=FALSE"),{"c":chat_code}).scalar() or 0)
+        except Exception: chat_unread=0
+        if st.button(f"Chat clienti ({chat_unread})",use_container_width=True,key="portal_customer_chat"):
+            st.session_state["sidebar_selected_page"]="Chat clienti"
+            st.rerun()
     if st.button("Aggiorna", type="primary", use_container_width=True, key="refresh_dashboard"):
         st.rerun()
     if st.button("Esci", key="logout_dashboard"):
@@ -5526,6 +5538,10 @@ if page=="Richiesta di offerta": quote_requests_page(user);st.stop()
 if page=="Invia Ordine": send_order_page(user);st.stop()
 if page=="Ordini Clienti": send_order_page(user);st.stop()
 if page=="Notifiche": admin_notifications_page(user);st.stop()
+if page=="Chat clienti":
+    st.title("Chat clienti")
+    customer_chat_panel(user)
+    st.stop()
 if page=="Codici Ordine": admin_orders_control_page();st.stop()
 if page=="Gestione listini ordini": price_lists_admin_page();st.stop()
 if page=="Test notifica Resend": test_resend_page();st.stop()
