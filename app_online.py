@@ -3104,6 +3104,7 @@ def ensure_portal_notifications_table():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,read_at TIMESTAMP NULL)"""))
             session.execute(text("ALTER TABLE portal_notifications ADD COLUMN IF NOT EXISTS reminder_24_sent_at TIMESTAMP NULL"))
             session.execute(text("ALTER TABLE portal_notifications ADD COLUMN IF NOT EXISTS reminder_48_sent_at TIMESTAMP NULL"))
+            session.execute(text("ALTER TABLE portal_notifications ADD COLUMN IF NOT EXISTS test_reminder_sent_at TIMESTAMP NULL"))
             # Recupera anche le richieste appuntamento create prima dell'introduzione della campanella.
             session.execute(text("""INSERT INTO portal_notifications(kind,customer_code,title,detail,target_page,source_key,is_read,created_at)
                 SELECT 'appuntamento',a.customer_code,'Nuova richiesta appuntamento',
@@ -3140,6 +3141,35 @@ def send_unread_reminder_email(recipient, subject, heading, rows):
         with urllib.request.urlopen(req,timeout=25) as response: body=json.loads(response.read().decode("utf-8"))
         return True,body.get("id","")
     except Exception as exc: return False,f"{type(exc).__name__}: {exc}"
+
+
+def process_immediate_test_reminder():
+    """Invia una sola volta un test immediato per gli avvisi attualmente non letti."""
+    ensure_portal_notifications_table()
+    try:
+        with db_connection().session as session:
+            rows=session.execute(text("SELECT * FROM portal_notifications WHERE is_read=FALSE AND test_reminder_sent_at IS NULL ORDER BY created_at")).mappings().all()
+    except Exception:
+        return
+    if not rows:
+        return
+    settings=st.secrets.get("resend",{})
+    admin_email=str(settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com"))).strip()
+    admin_ok,_=send_unread_reminder_email(admin_email,"TEST promemoria portale MD - avvisi non letti","Test promemoria avvisi non letti",rows)
+    by_client={}
+    for r in rows:
+        code=str(r.get("customer_code") or "").strip().upper()
+        if code:
+            by_client.setdefault(code,[]).append(r)
+    for code,client_rows in by_client.items():
+        email=customer_order_email(code)
+        if email:
+            send_unread_reminder_email(email,"TEST promemoria - avvisi non letti nel portale MD","Hai avvisi ancora da leggere",client_rows)
+    if admin_ok:
+        ids=[int(r["id"]) for r in rows]
+        with db_connection().session as session:
+            session.execute(text("UPDATE portal_notifications SET test_reminder_sent_at=CURRENT_TIMESTAMP WHERE id = ANY(:ids)"),{"ids":ids})
+            session.commit()
 
 def process_unread_notification_reminders():
     """Promemoria 24h e 48h; idempotenti grazie ai timestamp nel DB."""
@@ -4794,6 +4824,9 @@ if not st.session_state.user:
     st.stop()
 
 user=st.session_state.user
+if not st.session_state.get("immediate_test_reminder_checked"):
+    process_immediate_test_reminder()
+    st.session_state["immediate_test_reminder_checked"]=True
 _last_reminder_check=float(st.session_state.get("last_notification_reminder_check",0) or 0)
 if time.time()-_last_reminder_check>3600:
     process_unread_notification_reminders()
