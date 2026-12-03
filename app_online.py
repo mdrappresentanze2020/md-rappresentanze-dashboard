@@ -3769,8 +3769,13 @@ def booking_requests_page(user):
             if r.get("notes"): st.info(str(r["notes"]))
             if items:
                 df=pd.DataFrame(items)
-                preferred=[c for c in ["codice","descrizione","quantita","nota"] if c in df.columns]
+                if "codice" in df.columns:
+                    df["modello"]=df["codice"].astype(str).str.strip().map(PRODUCT_MODEL_MAP).fillna("")
+                elif "modello" not in df.columns:
+                    df["modello"]=""
+                preferred=[c for c in ["codice","modello","descrizione","quantita","nota"] if c in df.columns]
                 if preferred: df=df[preferred]
+                df=df.rename(columns={"codice":"Codice","modello":"Modello","descrizione":"Descrizione","quantita":"Quantità","nota":"Nota"})
                 st.dataframe(light_table(df),use_container_width=True,hide_index=True)
             else: st.write("Nessun prodotto disponibile nel dettaglio.")
 
@@ -4199,7 +4204,7 @@ def appointment_requests_page(user):
             table_rows=[]
             for item in summary:
                 color,label=status_map.get(item["Stato"],("#6b7280",str(item["Stato"]).upper()))
-                table_rows.append("<tr>"+f"<td>{item['Cliente']}</td>"+f"<td>{item['Oggetto']}</td>"+f"<td>{item['Data']}</td>"+f"<td>{item['Ora']}</td>"+f"<td><span class='appt-dot' style='background:{color}'></span>{label}</td>"+"</tr>")
+                table_rows.append("<tr>"+f"<td>{item['Cliente']}</td>"+f"<td>{item['Oggetto']}</td>"+f"<td>{item['Modelli']}</td>"+f"<td>{item['Data']}</td>"+f"<td>{item['Ora']}</td>"+f"<td><span class='appt-dot' style='background:{color}'></span>{label}</td>"+"</tr>")
             st.markdown("""
             <style>
             .appt-summary-wrap{border:1px solid #d9dde2;border-radius:26px;overflow:hidden;background:#fff;margin:12px 0 18px}
@@ -4213,7 +4218,7 @@ def appointment_requests_page(user):
             </style>
             """,unsafe_allow_html=True)
             rows_html="".join(table_rows)
-            st.markdown(f"""<div class="appt-summary-wrap"><table class="appt-summary-table"><thead><tr><th>Cliente</th><th>Oggetto</th><th>Data</th><th>Ora</th><th>Stato</th></tr></thead><tbody>{rows_html}</tbody></table></div>""",unsafe_allow_html=True)
+            st.markdown(f"""<div class="appt-summary-wrap"><table class="appt-summary-table"><thead><tr><th>Cliente</th><th>Oggetto</th><th>Modelli</th><th>Data</th><th>Ora</th><th>Stato</th></tr></thead><tbody>{rows_html}</tbody></table></div>""",unsafe_allow_html=True)
         else:
             st.info("Nessuna richiesta corrisponde ai filtri selezionati.")
 
@@ -4334,13 +4339,17 @@ def appointment_requests_page(user):
         if r.get("customer_notes"):
             st.caption(f"Nota del cliente: {r['customer_notes']}")
 
-        if not is_admin and status not in {"Confermato","Rifiutato"} and proposed:
+        if not is_admin and status=="Modifica proposta dal cliente":
+            st.info("La nuova data proposta è stata inviata a MD Rappresentanze ed è in attesa di conferma. Non sono necessarie altre operazioni.")
+        elif not is_admin and status not in {"Confermato","Rifiutato"} and proposed:
             c1,c2=st.columns(2)
             if c1.button("Conferma appuntamento",type="primary",key=f"confirm_appt_{r['id']}",use_container_width=True):
                 with db_connection().session as session:
                     session.execute(text("UPDATE customer_appointment_requests SET status='Confermato',client_confirmed=TRUE,admin_confirmed=TRUE,customer_proposed_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]})
                     session.commit()
-                create_portal_notification('appuntamento',customer_code,'Appuntamento confermato',r.get('title') or 'Appuntamento','Richiesta appuntamento',f"appuntamento:{r['id']}:confermato")
+                detail=f"{r.get('title') or 'Appuntamento'} · {proposed.strftime('%d/%m/%Y %H:%M')}"
+                create_portal_notification('appuntamento',customer_code,'Appuntamento confermato dal cliente',detail,'Richiesta appuntamento',f"appuntamento:{r['id']}:confermato")
+                send_admin_appointment_alert(customer_code,"Appuntamento confermato dal cliente",detail)
                 st.rerun()
             with c2.expander("Proponi altra data/orario"):
                 nd=st.date_input("Nuova data",value=proposed.date(),key=f"appt_date_{r['id']}")
