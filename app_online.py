@@ -447,6 +447,29 @@ div[class*="st-key-logout_dashboard"] button div{
 div[class*="st-key-booking_delete_request_"] button{background:#ffffff!important;background-color:#ffffff!important;color:#b42318!important;-webkit-text-fill-color:#b42318!important;border:1px solid #d92d20!important;box-shadow:none!important}
 div[class*="st-key-booking_delete_request_"] button *{color:#b42318!important;-webkit-text-fill-color:#b42318!important}
 div[class*="st-key-booking_delete_request_"] button:hover{background:#fff1f0!important;background-color:#fff1f0!important;border-color:#b42318!important}
+
+/* REGOLA GLOBALE PORTALE: nessuna barra/controllo nero */
+[data-baseweb="select"] > div,
+[data-baseweb="base-input"],
+[data-baseweb="input"],
+[data-testid="stTextInput"] input,
+[data-testid="stTextArea"] textarea,
+[data-testid="stNumberInput"] input,
+[data-testid="stDateInput"] input,
+[data-testid="stTimeInput"] input{
+  background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important;
+  border-color:#aeb7c2!important;box-shadow:none!important;
+}
+[data-baseweb="select"] *,[data-baseweb="base-input"] *,[data-baseweb="input"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+[data-baseweb="popover"],[data-baseweb="menu"],[role="listbox"],[role="option"]{background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important}
+[role="option"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+[role="option"]:hover{background:#eaf6fb!important;background-color:#eaf6fb!important}
+[data-testid="stDataFrame"],[data-testid="stDataEditor"]{background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important}
+[data-testid="stDataFrame"] *,[data-testid="stDataEditor"] *{--gdg-bg-cell:#ffffff!important;--gdg-bg-header:#edf7fb!important;--gdg-text-dark:#17212b!important;color:#17212b!important}
+[data-testid="stAlert"]{background:#eef8fc!important;background-color:#eef8fc!important;color:#17212b!important;border:1px solid #b9dff2!important}
+[data-testid="stAlert"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+[data-testid="stExpander"],[data-testid="stExpander"] details,[data-testid="stExpander"] summary{background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important}
+[data-testid="stExpander"] summary *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
 </style>""", unsafe_allow_html=True)
 
 CATEGORIES = ["Applied", "Fancoil", "Home", "Split", "VRF"]
