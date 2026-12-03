@@ -3542,6 +3542,30 @@ def admin_orders_control_page():
     [data-testid="stAlert"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
     div[class*="st-key-order_worked_"] button{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important}
     div[class*="st-key-order_worked_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    /* Override ultra-specifico dei tre selectbox Ordini Clienti */
+    div[class*="st-key-orders_customer_filter"],div[class*="st-key-orders_status_filter"],div[class*="st-key-unified_order_select"]{
+      color-scheme:light!important;
+    }
+    div[class*="st-key-orders_customer_filter"] > div,
+    div[class*="st-key-orders_status_filter"] > div,
+    div[class*="st-key-unified_order_select"] > div,
+    div[class*="st-key-orders_customer_filter"] [data-baseweb="select"],
+    div[class*="st-key-orders_status_filter"] [data-baseweb="select"],
+    div[class*="st-key-unified_order_select"] [data-baseweb="select"],
+    div[class*="st-key-orders_customer_filter"] [data-baseweb="select"] > div,
+    div[class*="st-key-orders_status_filter"] [data-baseweb="select"] > div,
+    div[class*="st-key-unified_order_select"] [data-baseweb="select"] > div{
+      background-color:#ffffff!important;background:#ffffff!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important;
+    }
+    div[class*="st-key-orders_customer_filter"] [data-baseweb="select"] *,
+    div[class*="st-key-orders_status_filter"] [data-baseweb="select"] *,
+    div[class*="st-key-unified_order_select"] [data-baseweb="select"] *{
+      background-color:transparent!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important;
+    }
+    div[class*="st-key-orders_customer_filter"] [data-baseweb="select"] svg,
+    div[class*="st-key-orders_status_filter"] [data-baseweb="select"] svg,
+    div[class*="st-key-unified_order_select"] [data-baseweb="select"] svg{fill:#17212b!important;color:#17212b!important}
+
     /* Override definitivo BaseWeb select: contenitore interno, valore, icona e menu */
     div[data-baseweb="select"],div[data-baseweb="select"] > div,
     div[data-baseweb="select"] div[role="button"],
