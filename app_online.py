@@ -3793,6 +3793,11 @@ def availability_page(user):
     customer_code=booking_customer_code(user)
     cart_key=f'availability_booking_cart_{customer_code}'
     notes_key=f'booking_cart_notes_{customer_code}'
+    if st.session_state.pop(f'{cart_key}_reset_pending',False):
+        st.session_state[cart_key]={}
+        st.session_state[notes_key]=''
+        st.session_state[f'{notes_key}_saved']=''
+        st.session_state[f'booking_cart_confirm_{customer_code}']=False
     if cart_key not in st.session_state:
         saved_cart,saved_notes=load_booking_draft(customer_code)
         st.session_state[cart_key]=saved_cart
@@ -3881,7 +3886,7 @@ def availability_page(user):
                 sent,result=send_booking_cart_email(user,items,final_notes)
                 if sent:
                     save_booking_request(customer_code,items,final_notes,result)
-                    st.session_state[cart_key]={};st.session_state[notes_key]='';st.session_state[f'{notes_key}_saved']=''
+                    st.session_state[f'{cart_key}_reset_pending']=True
                     st.success('Richiesta inviata e memorizzata per 72 ore.');st.rerun()
                 else:
                     save_booking_draft(customer_code,cart,notes)
@@ -4229,40 +4234,6 @@ def appointment_requests_page(user):
             st.info("Nessuna richiesta corrisponde ai filtri selezionati.")
 
         pending_changes=[r for r in filtered_rows if bool(r.get("client_confirmed")) and not bool(r.get("admin_confirmed"))]
-        st.markdown("### Gestione e modifica appuntamenti")
-        for r in filtered_rows:
-            current_dt=r.get("customer_proposed_at") or r.get("proposed_at")
-            if not hasattr(current_dt,"strftime"):
-                try: current_dt=datetime.fromisoformat(str(current_dt))
-                except Exception: current_dt=datetime.now()
-            r_code=str(r.get("customer_code") or "").strip().upper()
-            r_name=CLIENTS.get(r_code,{}).get("name",r_code)
-            with st.expander(f"Modifica · {r_name} · {r.get('title') or 'Appuntamento'}",expanded=False):
-                with st.form(f"admin_edit_appointment_{r['id']}"):
-                    edit_title=st.text_input("Oggetto",value=str(r.get("title") or "Appuntamento commerciale"))
-                    edit_models=st.text_input("Modelli interessati",value=str(r.get("models") or ""))
-                    e1,e2,e3=st.columns(3)
-                    edit_day=e1.date_input("Data",value=current_dt.date())
-                    edit_time=e2.time_input("Ora",value=current_dt.time())
-                    edit_duration=e3.number_input("Durata (minuti)",min_value=15,max_value=240,value=int(r.get("duration_minutes") or 60),step=15)
-                    edit_notes=st.text_area("Note",value=str(r.get("notes") or ""))
-                    save_edit=st.form_submit_button("Salva e invia nuova proposta",type="primary",use_container_width=True)
-                if save_edit:
-                    new_dt=datetime.combine(edit_day,edit_time)
-                    with db_connection().session as session:
-                        session.execute(text("""UPDATE customer_appointment_requests
-                            SET title=:t,models=:m,proposed_at=:p,customer_proposed_at=NULL,duration_minutes=:d,notes=:n,
-                                customer_notes=NULL,status='Da confermare dal cliente',admin_confirmed=TRUE,client_confirmed=FALSE,
-                                updated_at=CURRENT_TIMESTAMP WHERE id=:id"""),
-                            {"t":edit_title.strip() or "Appuntamento commerciale","m":edit_models.strip(),"p":new_dt,"d":int(edit_duration),"n":edit_notes.strip(),"id":r["id"]})
-                        session.commit()
-                    detail=f"{edit_title.strip() or 'Appuntamento commerciale'} · {new_dt.strftime('%d/%m/%Y %H:%M')} · durata {int(edit_duration)} min"
-                    create_portal_notification("appuntamento_cliente",r_code,"Appuntamento modificato da MD",detail,"Richiesta appuntamento",f"appt:{r['id']}:admin_edit:{new_dt.isoformat()}")
-                    sent,result=send_client_portal_alert(r_code,"Appuntamento modificato: nuova proposta da confermare")
-                    if sent: st.success("Appuntamento aggiornato. Il cliente ha ricevuto notifica ed email.")
-                    else: st.warning(f"Appuntamento aggiornato e notifica creata; email non inviata: {result}")
-                    st.rerun()
-
         if pending_changes:
             st.markdown("### Proposte del cliente da gestire")
             for r in pending_changes:
