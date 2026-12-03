@@ -3458,7 +3458,6 @@ def admin_notifications_page(user):
                 else: st.error(f"Invio email non riuscito: {result}")
     if not rows:
         st.info("Nessuna notifica.")
-        customer_chat_panel(user)
         return
     read_rows=[r for r in rows if bool(r.get("is_read"))]
     if read_rows:
@@ -3508,7 +3507,6 @@ def admin_notifications_page(user):
                     session.execute(text(f"UPDATE portal_notifications SET {delete_field}=TRUE WHERE id=:id"),{"id":r["id"]}); session.commit()
                 st.rerun()
         st.divider()
-    customer_chat_panel(user)
 
 def send_order_page(user):
     is_admin=user.get('role')=='admin'
