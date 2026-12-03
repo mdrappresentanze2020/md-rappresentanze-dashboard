@@ -171,6 +171,11 @@ div[data-testid="stForm"]{border:1px solid #f2b66d;border-radius:10px;padding:14
 [data-testid="stSidebar"] [data-testid="stExpander"] button span,
 [data-testid="stSidebar"] [data-testid="stExpander"] button div{color:#1f2937!important;-webkit-text-fill-color:#1f2937!important}
 [data-testid="stSidebar"] [data-testid="stExpander"] button:hover{background:#eaf4fb!important;border-color:#087dac!important}
+/* Pulsanti Elimina News: stile chiaro */
+div[class*="st-key-delete_news_"] button{background:#ffffff!important;background-color:#ffffff!important;color:#b42318!important;-webkit-text-fill-color:#b42318!important;border:1px solid #d92d20!important;box-shadow:none!important}
+div[class*="st-key-delete_news_"] button *{color:#b42318!important;-webkit-text-fill-color:#b42318!important}
+div[class*="st-key-delete_news_"] button:hover{background:#fff1f0!important;background-color:#fff1f0!important;border-color:#b42318!important}
+
 
 /* Restyling prudente e circoscritto: non altera layout, componenti o icone */
 [data-testid="stMain"] h1{font-size:34px!important;line-height:1.15!important}
