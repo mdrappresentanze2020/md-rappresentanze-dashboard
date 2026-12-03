@@ -3531,7 +3531,13 @@ def enrich_order_rows(pdf_bytes,catalog,customer_code=''):
 def admin_orders_control_page():
     st.markdown("""
     <style>
-    /* Ordini Clienti: nessuna barra o tabella nera */
+    /* Filtri/ordini a pulsanti azzurri come i pulsanti di download */
+    div[class*="st-key-orders_customer_btn_"] button,div[class*="st-key-orders_status_btn_"] button,div[class*="st-key-order_pick_"] button{
+      background:#0f88b5!important;background-color:#0f88b5!important;color:#ffffff!important;-webkit-text-fill-color:#ffffff!important;border:1px solid #0f88b5!important;box-shadow:none!important}
+    div[class*="st-key-orders_customer_btn_"] button *,div[class*="st-key-orders_status_btn_"] button *,div[class*="st-key-order_pick_"] button *{color:#ffffff!important;-webkit-text-fill-color:#ffffff!important}
+    div[class*="st-key-orders_customer_btn_"] button:hover,div[class*="st-key-orders_status_btn_"] button:hover,div[class*="st-key-order_pick_"] button:hover{background:#08749b!important;background-color:#08749b!important}
+
+        /* Ordini Clienti: nessuna barra o tabella nera */
     div[class*="st-key-orders_customer_filter"] [data-baseweb="select"] > div,
     div[class*="st-key-orders_status_filter"] [data-baseweb="select"] > div,
     div[class*="st-key-unified_order_select"] [data-baseweb="select"] > div{background:#ffffff!important;color:#17212b!important;border:1px solid #aeb7c2!important}
@@ -3591,16 +3597,38 @@ def admin_orders_control_page():
     for r in orders:
         name=CLIENTS.get(r['customer_code'],{}).get('name',r['customer_code'])
         customer_options[f"{name} · {r['customer_code']}"]=r['customer_code']
-    f1,f2=st.columns([2,1])
-    selected_customer=f1.selectbox('Cliente',list(customer_options.keys()),key='orders_customer_filter')
-    status_filter=f2.selectbox('Stato',['Tutti','Da lavorare','Lavorato'],key='orders_status_filter')
+    # Filtri chiari a pulsanti, senza selectbox scuri.
+    selected_customer=st.session_state.get('orders_customer_choice','Tutti i clienti')
+    if selected_customer not in customer_options: selected_customer='Tutti i clienti'
+    st.markdown('**Cliente**')
+    customer_cols=st.columns(3)
+    for idx,label in enumerate(customer_options.keys()):
+        prefix='✓ ' if label==selected_customer else ''
+        if customer_cols[idx%3].button(prefix+label,key=f'orders_customer_btn_{idx}',use_container_width=True):
+            st.session_state['orders_customer_choice']=label;st.rerun()
+    status_filter=st.session_state.get('orders_status_choice','Tutti')
+    st.markdown('**Stato**')
+    sc1,sc2,sc3=st.columns(3)
+    for col,label in zip([sc1,sc2,sc3],['Tutti','Da lavorare','Lavorato']):
+        prefix='✓ ' if label==status_filter else ''
+        if col.button(prefix+label,key=f'orders_status_btn_{label}',use_container_width=True):
+            st.session_state['orders_status_choice']=label;st.rerun()
     filtered_orders=[r for r in orders if (customer_options[selected_customer] is None or r['customer_code']==customer_options[selected_customer]) and (status_filter=='Tutti' or str(r.get('status') or 'Da lavorare').lower()==status_filter.lower())]
     if not filtered_orders: st.info('Nessun ordine corrisponde ai filtri selezionati.');return
     pending_count=sum(1 for r in orders if str(r.get('status') or 'Da lavorare').lower()!='lavorato')
     done_count=len(orders)-pending_count
     m1,m2=st.columns(2);m1.metric('Da lavorare',pending_count);m2.metric('Lavorati',done_count)
-    labels={f"{'🟢' if str(r.get('status') or '').lower()=='lavorato' else '🔴'} {CLIENTS.get(r['customer_code'],{}).get('name',r['customer_code'])} · Arrivo {r['created_at']} · {r.get('catalog','HOME / SPLIT')} · {r['reference'] or r['filename']}":r for r in filtered_orders}
-    selected=labels[st.selectbox('Ordine cliente',list(labels.keys()),key='unified_order_select')]
+    st.markdown('**Ordine cliente**')
+    order_ids=[int(r['id']) for r in filtered_orders]
+    selected_id=int(st.session_state.get('orders_selected_id',order_ids[0]))
+    if selected_id not in order_ids:selected_id=order_ids[0]
+    for r in filtered_orders:
+        is_done=str(r.get('status') or '').lower()=='lavorato'
+        label=f"{'🟢' if is_done else '🔴'} {CLIENTS.get(r['customer_code'],{}).get('name',r['customer_code'])} · Arrivo {r['created_at']} · {r.get('catalog','HOME / SPLIT')} · {r['reference'] or r['filename']}"
+        prefix='✓ ' if int(r['id'])==selected_id else ''
+        if st.button(prefix+label,key=f"order_pick_{r['id']}",use_container_width=True):
+            st.session_state['orders_selected_id']=int(r['id']);st.rerun()
+    selected=next(r for r in filtered_orders if int(r['id'])==selected_id)
     current_done=str(selected.get('status') or '').lower()=='lavorato'
     st.markdown(f"**Stato:** {'🟢 LAVORATO' if current_done else '🔴 DA LAVORARE'} · **Data arrivo:** {selected.get('created_at')}"+(f" · **Data lavorazione:** {selected.get('processed_at')}" if selected.get('processed_at') else ''))
     if st.button('Imposta DA LAVORARE' if current_done else 'Imposta LAVORATO',key=f"order_worked_{selected['id']}"):
