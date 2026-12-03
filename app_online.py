@@ -5394,6 +5394,19 @@ if not st.session_state.user:
     div[data-testid="stForm"] [data-testid="stTextInput"]{margin-top:0!important;margin-bottom:0!important}
     div[data-testid="stForm"] button{margin-top:.1rem!important}
     @media (max-width:900px){.login-panel,div[data-testid="stForm"]{margin-left:auto!important;margin-right:auto!important}.login-panel{padding-top:4vh}}
+    @media (max-width:600px){
+      .stApp{background-position:center top!important;background-size:cover!important}
+      .block-container{padding:18px 14px 34px!important;max-width:100%!important}
+      .login-md{position:relative!important;left:auto!important;top:auto!important;width:180px!important;display:block!important;margin:16px auto 8px!important}
+      .login-panel{max-width:none!important;width:100%!important;margin:0 auto!important;padding:4px 0 0!important;text-align:center!important}
+      .login-sections-title{font-size:25px!important;text-align:center!important;margin:2px 0 12px!important;padding-bottom:8px!important}
+      .login-role{font-size:14px!important;text-align:center!important;margin:4px 0 4px!important}
+      div[data-testid="stForm"]{max-width:390px!important;width:100%!important;margin:0 auto 14px!important;padding:10px 12px!important;background:rgba(255,255,255,.86)!important;border:1px solid rgba(8,125,172,.22)!important;border-radius:12px!important}
+      div[data-testid="stForm"] [data-testid="stTextInput"]{margin-bottom:3px!important}
+      div[data-testid="stForm"] input{min-height:46px!important;font-size:16px!important;border-radius:9px!important}
+      div[data-testid="stForm"] button[kind="primaryFormSubmit"],div[data-testid="stForm"] button{min-height:44px!important;width:100%!important;font-size:16px!important;border-radius:9px!important}
+      div[style*="max-width:420px"][style*="margin:10px 6vw"]{max-width:390px!important;margin:2px auto 2px!important;text-align:center!important}
+    }
     
     div[data-testid="stForm"] label{display:none!important}
     div[data-testid="stForm"] small,div[data-testid="stForm"] [data-testid="stCaptionContainer"]{display:none!important}
