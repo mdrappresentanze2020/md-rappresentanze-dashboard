@@ -3506,6 +3506,21 @@ def enrich_order_rows(pdf_bytes,catalog,customer_code=''):
 
 
 def admin_orders_control_page():
+    st.markdown("""
+    <style>
+    /* Ordini Clienti: nessuna barra o tabella nera */
+    div[class*="st-key-orders_customer_filter"] [data-baseweb="select"] > div,
+    div[class*="st-key-orders_status_filter"] [data-baseweb="select"] > div,
+    div[class*="st-key-unified_order_select"] [data-baseweb="select"] > div{background:#ffffff!important;color:#17212b!important;border:1px solid #aeb7c2!important}
+    div[class*="st-key-orders_customer_filter"] *,div[class*="st-key-orders_status_filter"] *,div[class*="st-key-unified_order_select"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+    [data-testid="stDataEditor"]{background:#ffffff!important;color:#17212b!important;border:1px solid #d7dde3!important;border-radius:8px!important}
+    [data-testid="stDataEditor"] *{--gdg-bg-cell:#ffffff!important;--gdg-bg-header:#edf7fb!important;--gdg-text-dark:#17212b!important;color:#17212b!important}
+    [data-testid="stAlert"]{background:#eef8fc!important;color:#17212b!important;border:1px solid #b9dff2!important}
+    [data-testid="stAlert"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+    div[class*="st-key-order_worked_"] button{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important}
+    div[class*="st-key-order_worked_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    </style>
+    """,unsafe_allow_html=True)
     st.title('Ordini Clienti')
     st.caption('Documento originale e decodifica sono riuniti nella stessa pagina. Controlla e correggi prima di esportare i codici.')
     orders=load_customer_pdf_orders()
