@@ -3171,6 +3171,8 @@ def ensure_portal_notifications_table():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,read_at TIMESTAMP NULL)"""))
             session.execute(text("ALTER TABLE portal_notifications ADD COLUMN IF NOT EXISTS reminder_24_sent_at TIMESTAMP NULL"))
             session.execute(text("ALTER TABLE portal_notifications ADD COLUMN IF NOT EXISTS reminder_48_sent_at TIMESTAMP NULL"))
+            session.execute(text("ALTER TABLE portal_notifications ADD COLUMN IF NOT EXISTS deleted_by_admin BOOLEAN NOT NULL DEFAULT FALSE"))
+            session.execute(text("ALTER TABLE portal_notifications ADD COLUMN IF NOT EXISTS deleted_by_customer BOOLEAN NOT NULL DEFAULT FALSE"))
             # Recupera anche le richieste appuntamento create prima dell'introduzione della campanella.
             session.execute(text("""INSERT INTO portal_notifications(kind,customer_code,title,detail,target_page,source_key,is_read,created_at)
                 SELECT 'appuntamento',a.customer_code,'Nuova richiesta appuntamento',
@@ -3303,7 +3305,8 @@ def admin_notifications_page(user):
     <style>
     div[class*="st-key-notif_open_"] button,
     div[class*="st-key-notif_read_"] button,
-    div[class*="st-key-test_admin_reminder"] button{
+    div[class*="st-key-test_admin_reminder"] button,
+    div[class*="st-key-notif_delete_"] button{
         background:#ffffff!important;background-color:#ffffff!important;
         color:#087dac!important;-webkit-text-fill-color:#087dac!important;
         border:1px solid #087dac!important;border-radius:7px!important;
@@ -3311,12 +3314,14 @@ def admin_notifications_page(user):
     }
     div[class*="st-key-notif_open_"] button *,
     div[class*="st-key-notif_read_"] button *,
-    div[class*="st-key-test_admin_reminder"] button *{
+    div[class*="st-key-test_admin_reminder"] button *,
+    div[class*="st-key-notif_delete_"] button *{
         color:#087dac!important;-webkit-text-fill-color:#087dac!important;
     }
     div[class*="st-key-notif_open_"] button:hover,
     div[class*="st-key-notif_read_"] button:hover,
-    div[class*="st-key-test_admin_reminder"] button:hover{
+    div[class*="st-key-test_admin_reminder"] button:hover,
+    div[class*="st-key-notif_delete_"] button:hover{
         background:#eaf6fb!important;background-color:#eaf6fb!important;border-color:#066b93!important;
     }
     </style>
@@ -3326,9 +3331,9 @@ def admin_notifications_page(user):
     code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
     with db_connection().session as session:
         if is_admin:
-            rows=session.execute(text("SELECT * FROM portal_notifications ORDER BY is_read ASC,created_at DESC LIMIT 200")).mappings().all()
+            rows=session.execute(text("SELECT * FROM portal_notifications WHERE deleted_by_admin=FALSE ORDER BY is_read ASC,created_at DESC LIMIT 200")).mappings().all()
         else:
-            rows=session.execute(text("SELECT * FROM portal_notifications WHERE customer_code=:c ORDER BY is_read ASC,created_at DESC LIMIT 200"),{"c":code}).mappings().all()
+            rows=session.execute(text("SELECT * FROM portal_notifications WHERE customer_code=:c AND deleted_by_customer=FALSE ORDER BY is_read ASC,created_at DESC LIMIT 200"),{"c":code}).mappings().all()
     if is_admin:
         settings=st.secrets.get("resend",{})
         admin_email=settings.get("admin_alert_recipients",settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com")))
@@ -3363,6 +3368,13 @@ def admin_notifications_page(user):
             with db_connection().session as session:
                 session.execute(text("UPDATE portal_notifications SET is_read=TRUE,read_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]}); session.commit()
             st.rerun()
+        if r.get("is_read"):
+            delete_label="Elimina dalla mia lista"
+            if st.button(delete_label,key=f"notif_delete_{r['id']}"):
+                delete_field="deleted_by_admin" if is_admin else "deleted_by_customer"
+                with db_connection().session as session:
+                    session.execute(text(f"UPDATE portal_notifications SET {delete_field}=TRUE WHERE id=:id"),{"id":r["id"]}); session.commit()
+                st.rerun()
         st.divider()
 
 def send_order_page(user):
