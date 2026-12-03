@@ -3588,12 +3588,15 @@ def save_booking_request(customer_code,items,notes,email_result):
     ensure_booking_persistence_tables()
     def operation(connection):
         with connection.session as session:
-            session.execute(text("""INSERT INTO availability_booking_requests(customer_code,items_json,notes,created_at,expires_at,email_result)
-                VALUES(:code,:items,:notes,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + INTERVAL '72 hours',:email_result)"""),{
-                'code':customer_code,'items':json.dumps(items,ensure_ascii=False),'notes':notes or '','email_result':str(email_result or '')})
+            request_id=session.execute(text("""INSERT INTO availability_booking_requests(customer_code,items_json,notes,created_at,expires_at,email_result)
+                VALUES(:code,:items,:notes,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + INTERVAL '72 hours',:email_result) RETURNING id"""),{
+                'code':customer_code,'items':json.dumps(items,ensure_ascii=False),'notes':notes or '','email_result':str(email_result or '')}).scalar_one()
             session.execute(text("DELETE FROM availability_booking_drafts WHERE customer_code=:code"),{'code':customer_code})
             session.commit()
-    return run_db_with_retry(operation)
+            return int(request_id)
+    request_id=run_db_with_retry(operation)
+    create_portal_notification('prenotazione',customer_code,'Nuova richiesta prenotazione',f'{len(items)} prodotti · scadenza 72 ore','Richieste prenotazione',f'prenotazione:{request_id}')
+    return request_id
 
 def load_active_booking_requests(customer_code):
     ensure_booking_persistence_tables()
@@ -3630,6 +3633,36 @@ def send_booking_cart_email(user,items,notes):
         except Exception:detail=str(exc)
         return False,f"Resend HTTP {exc.code}: {detail}"
     except Exception as exc:return False,f"{type(exc).__name__}: {exc}"
+
+
+def booking_requests_page(user):
+    ensure_booking_persistence_tables()
+    is_admin=user.get("role")=="admin"
+    st.title("Richieste prenotazione")
+    st.caption("Richieste inviate dai clienti dalla sezione Disponibilità.")
+    code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
+    with db_connection().session as session:
+        if is_admin:
+            rows=session.execute(text("SELECT id,customer_code,items_json,notes,created_at,expires_at,email_result FROM availability_booking_requests ORDER BY created_at DESC LIMIT 300")).mappings().all()
+        else:
+            rows=session.execute(text("SELECT id,customer_code,items_json,notes,created_at,expires_at,email_result FROM availability_booking_requests WHERE customer_code=:c ORDER BY created_at DESC LIMIT 100"),{"c":code}).mappings().all()
+    if not rows:
+        st.info("Nessuna richiesta di prenotazione registrata."); return
+    for r in rows:
+        r_code=str(r.get("customer_code") or "").strip().upper(); customer=CLIENTS.get(r_code,{}).get("name",r_code)
+        try: items=json.loads(r.get("items_json") or "[]")
+        except Exception: items=[]
+        created=r.get("created_at"); expires=r.get("expires_at")
+        title=f"{customer} · Richiesta #{r['id']}" if is_admin else f"Richiesta #{r['id']}"
+        with st.expander(title,expanded=False):
+            st.caption(f"Inviata: {created} · Scadenza: {expires}")
+            if r.get("notes"): st.info(str(r["notes"]))
+            if items:
+                df=pd.DataFrame(items)
+                preferred=[c for c in ["codice","descrizione","quantita","nota"] if c in df.columns]
+                if preferred: df=df[preferred]
+                st.dataframe(light_table(df),use_container_width=True,hide_index=True)
+            else: st.write("Nessun prodotto disponibile nel dettaglio.")
 
 def availability_page(user):
     st.title('Verifica disponibilità')
@@ -4876,7 +4909,7 @@ with st.sidebar:
     elif user.get("role")=="admin":
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
-            "Ordini e logistica":["Disponibilità","Ordini Clienti","Conferme Ordine","DDT"],
+            "Ordini e logistica":["Disponibilità","Richieste prenotazione","Ordini Clienti","Conferme Ordine","DDT"],
             "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Aggiorna dati"],
             "NEWS":["Gestione News"],
             "Appuntamenti":["Richiesta appuntamento"],
@@ -4886,7 +4919,7 @@ with st.sidebar:
     else:
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
-            "Ordini e logistica":["Disponibilità","Offerte cliente","Conferme Ordine","DDT","Invia Ordine"],
+            "Ordini e logistica":["Disponibilità","Richieste prenotazione","Offerte cliente","Conferme Ordine","DDT","Invia Ordine"],
             "NEWS":["News e comunicazioni"],
             "Appuntamenti":["Richiesta appuntamento"],
             "Accordi commerciali":["Accordi commerciali"],
@@ -4925,6 +4958,7 @@ if page=="Gestione listini USER": catalog_management_page(user);st.stop()
 if page=="Listini": user_catalogs_page(user);st.stop()
 if page=="Crea offerta": user_offer_page(user);st.stop()
 if page=="Disponibilità": availability_page(user);st.stop()
+if page=="Richieste prenotazione": booking_requests_page(user);st.stop()
 if page=="Invia Ordine": send_order_page(user);st.stop()
 if page=="Ordini Clienti": send_order_page(user);st.stop()
 if page=="Notifiche": admin_notifications_page(user);st.stop()
