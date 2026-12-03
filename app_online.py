@@ -3198,25 +3198,68 @@ def create_portal_notification(kind,customer_code,title,detail,target_page,sourc
 
 def send_unread_reminder_email(recipient, subject, heading, rows):
     settings=st.secrets.get("resend",{})
-    api_key=str(settings.get("api_key","")).strip(); sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
-    if not api_key or not recipient or not rows: return False,"Configurazione incompleta"
+    api_key=str(settings.get("api_key","")).strip()
+    sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
+    if not api_key or not recipient or not rows:
+        return False,"Configurazione incompleta"
+
+    # Il parametro recipient puo essere una singola email, una vera lista TOML
+    # oppure una lista salvata accidentalmente come stringa.
+    if isinstance(recipient,(list,tuple)):
+        candidates=list(recipient)
+    else:
+        raw=str(recipient).strip()
+        parsed=None
+        if raw.startswith("[") and raw.endswith("]"):
+            try:
+                import ast
+                parsed=ast.literal_eval(raw)
+            except Exception:
+                parsed=None
+        candidates=list(parsed) if isinstance(parsed,(list,tuple)) else re.split(r"[,;]",raw)
+
+    email_pattern=re.compile(r"^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+$",re.IGNORECASE)
+    recipients=[]
+    invalid=[]
+    seen=set()
+    for value in candidates:
+        cleaned=str(value).strip().strip("\"'<>[]() ")
+        if cleaned and email_pattern.fullmatch(cleaned):
+            key=cleaned.lower()
+            if key not in seen:
+                recipients.append(cleaned); seen.add(key)
+        elif cleaned:
+            invalid.append(cleaned)
+    if not recipients:
+        return False,f"Nessun destinatario valido. Scartati: {', '.join(invalid) or 'nessuno'}"
+
     items="".join(f"<li><b>{r.get('title','Avviso')}</b> - {r.get('detail','')}</li>" for r in rows)
-    payload={"from":sender,"to":[recipient],"subject":subject,"html":f"<div style='font-family:Arial,sans-serif;color:#222'><h2 style='color:#087dac'>{heading}</h2><p>Nel portale risultano avvisi ancora da leggere:</p><ul>{items}</ul><p>Accedi al portale MD Rappresentanze per visualizzarli.</p></div>"}
-    try:
-        req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode("utf-8"),headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json","User-Agent":"MD-Rappresentanze-Dashboard/Reminder-Test"},method="POST")
-        with urllib.request.urlopen(req,timeout=25) as response:
-            raw=response.read().decode("utf-8")
-            body=json.loads(raw) if raw else {}
-            status=getattr(response,"status",200)
-        email_id=body.get("id","")
-        return True,f"HTTP {status} | ID: {email_id} | From: {sender} | To: {recipient}"
-    except urllib.error.HTTPError as exc:
-        error_body=exc.read().decode("utf-8","ignore")
-        return False,f"HTTP {exc.code} | From: {sender} | To: {recipient} | Risposta Resend: {error_body or exc.reason}"
-    except urllib.error.URLError as exc:
-        return False,f"Errore di rete prima di Resend: {exc.reason} | From: {sender} | To: {recipient}"
-    except Exception as exc:
-        return False,f"Errore locale prima/durante l'invio: {type(exc).__name__}: {exc} | From: {sender} | To: {recipient}"
+    html_body=f"<div style='font-family:Arial,sans-serif;color:#222'><h2 style='color:#087dac'>{heading}</h2><p>Nel portale risultano avvisi ancora da leggere:</p><ul>{items}</ul><p>Accedi al portale MD Rappresentanze per visualizzarli.</p></div>"
+
+    sent=[]; failed=[]
+    for address in recipients:
+        payload={"from":sender,"to":[address],"subject":subject,"html":html_body}
+        try:
+            req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode("utf-8"),headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json","User-Agent":"MD-Rappresentanze-Dashboard/Reminder-Test"},method="POST")
+            with urllib.request.urlopen(req,timeout=25) as response:
+                raw=response.read().decode("utf-8")
+                body=json.loads(raw) if raw else {}
+            if body.get("id"): sent.append(address)
+            else: failed.append(f"{address}: risposta senza ID")
+        except urllib.error.HTTPError as exc:
+            try: error_body=exc.read().decode("utf-8","ignore")
+            except Exception: error_body=str(exc)
+            failed.append(f"{address}: HTTP {exc.code} - {error_body or exc.reason}")
+        except Exception as exc:
+            failed.append(f"{address}: {type(exc).__name__} - {exc}")
+
+    if sent:
+        msg=f"Invio riuscito a {len(sent)} destinatari: {', '.join(sent)}"
+        if invalid: msg+=f" | Scartati: {', '.join(invalid)}"
+        if failed: msg+=f" | Falliti: {' | '.join(failed)}"
+        return True,msg
+    return False,"Nessuna email inviata. " + (" | ".join(failed) if failed else f"Scartati: {', '.join(invalid)}")
+
 
 def process_unread_notification_reminders():
     """Promemoria 24h e 48h; idempotenti grazie ai timestamp nel DB."""
@@ -3238,7 +3281,7 @@ def process_unread_notification_reminders():
         if not due: continue
         # Admin MD: un solo riepilogo per scadenza.
         settings=st.secrets.get("resend",{})
-        admin_email=str(settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com"))).strip()
+        admin_email=settings.get("admin_alert_recipients",settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com")))
         ok,_=send_unread_reminder_email(admin_email,f"Promemoria portale MD - avvisi non letti da {hours} ore",f"Promemoria avvisi non letti ({hours} ore)",due)
         if ok:
             ids=[int(r["id"]) for r in due]
@@ -3288,7 +3331,7 @@ def admin_notifications_page(user):
             rows=session.execute(text("SELECT * FROM portal_notifications WHERE customer_code=:c ORDER BY is_read ASC,created_at DESC LIMIT 200"),{"c":code}).mappings().all()
     if is_admin:
         settings=st.secrets.get("resend",{})
-        admin_email=str(settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com"))).strip()
+        admin_email=settings.get("admin_alert_recipients",settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com")))
         unread_rows=[r for r in rows if not r.get("is_read")]
         configured_sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
         configured_key=str(settings.get("api_key","")).strip()
