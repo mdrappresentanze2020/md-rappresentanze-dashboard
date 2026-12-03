@@ -3778,6 +3778,19 @@ def ensure_quote_request_table():
 
 def quote_requests_page(user):
     ensure_quote_request_table(); is_admin=user.get("role")=="admin"
+    st.markdown("""
+    <style>
+    /* Richiesta di offerta: interfaccia chiara, nessuna barra o riquadro nero */
+    [data-testid="stExpander"]{background:#ffffff!important;border:1px solid #d7dde3!important;border-radius:10px!important;box-shadow:none!important}
+    [data-testid="stExpander"] details,[data-testid="stExpander"] summary{background:#ffffff!important;color:#17212b!important}
+    [data-testid="stExpander"] summary *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+    [data-testid="stFileUploader"] section{background:#f8fbfd!important;border:1px dashed #9bc9df!important;color:#17212b!important}
+    [data-testid="stFileUploader"] section *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+    div[class*="st-key-quote_"] button{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important}
+    div[class*="st-key-quote_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[class*="st-key-quote_"] button:hover{background:#eaf6fb!important;border-color:#066b93!important}
+    </style>
+    """,unsafe_allow_html=True)
     code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
     st.title("Richiesta di offerta")
     st.caption("Cliente e Admin cliente possono inviare una richiesta con allegato e note. MD risponde sulla stessa richiesta caricando l'offerta.")
