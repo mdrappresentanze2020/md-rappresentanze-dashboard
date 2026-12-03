@@ -3765,6 +3765,70 @@ def send_booking_cart_email(user,items,notes):
     except Exception as exc:return False,f"{type(exc).__name__}: {exc}"
 
 
+
+def ensure_quote_request_table():
+    def operation(connection):
+        with connection.session as session:
+            session.execute(text("""CREATE TABLE IF NOT EXISTS customer_quote_requests(
+                id BIGSERIAL PRIMARY KEY,customer_code TEXT NOT NULL,subject TEXT NOT NULL DEFAULT 'Richiesta offerta',notes TEXT NOT NULL DEFAULT '',
+                request_file_name TEXT,request_file_content BYTEA,status TEXT NOT NULL DEFAULT 'Da elaborare',created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                response_notes TEXT NOT NULL DEFAULT '',offer_file_name TEXT,offer_file_content BYTEA,responded_at TIMESTAMP NULL)"""))
+            session.commit()
+    return run_db_with_retry(operation)
+
+def quote_requests_page(user):
+    ensure_quote_request_table(); is_admin=user.get("role")=="admin"
+    code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
+    st.title("Richiesta di offerta")
+    st.caption("Cliente e Admin cliente possono inviare una richiesta con allegato e note. MD risponde sulla stessa richiesta caricando l'offerta.")
+    if not is_admin:
+        with st.form("quote_request_form",clear_on_submit=True):
+            subject=st.text_input("Oggetto",value="Richiesta offerta")
+            notes=st.text_area("Note / indicazioni per l'offerta")
+            attachment=st.file_uploader("Allega file alla richiesta",type=["pdf","xlsx","xls","docx","doc","jpg","jpeg","png"])
+            submit=st.form_submit_button("Invia richiesta di offerta",type="primary",use_container_width=True)
+        if submit:
+            if not subject.strip() and not notes.strip() and not attachment:
+                st.error("Inserisci almeno un oggetto, una nota o un allegato.")
+            else:
+                with db_connection().session as session:
+                    request_id=session.execute(text("""INSERT INTO customer_quote_requests(customer_code,subject,notes,request_file_name,request_file_content)
+                        VALUES(:c,:s,:n,:fn,:fc) RETURNING id"""),{"c":code,"s":subject.strip() or "Richiesta offerta","n":notes.strip(),"fn":attachment.name if attachment else None,"fc":attachment.getvalue() if attachment else None}).scalar_one(); session.commit()
+                create_portal_notification("richiesta_offerta",code,"Nuova richiesta di offerta",subject.strip() or "Richiesta offerta","Richiesta di offerta",f"richiesta_offerta:{request_id}")
+                st.success("Richiesta di offerta inviata."); st.rerun()
+    with db_connection().session as session:
+        if is_admin: rows=session.execute(text("SELECT * FROM customer_quote_requests ORDER BY created_at DESC LIMIT 300")).mappings().all()
+        else: rows=session.execute(text("SELECT * FROM customer_quote_requests WHERE customer_code=:c ORDER BY created_at DESC LIMIT 100"),{"c":code}).mappings().all()
+    if not rows:
+        st.info("Nessuna richiesta di offerta presente."); return
+    for r in rows:
+        r_code=str(r.get("customer_code") or "").strip().upper(); customer=CLIENTS.get(r_code,{}).get("name",r_code)
+        status=str(r.get("status") or "Da elaborare")
+        title=f"{customer} · Richiesta #{r['id']} · {r.get('subject') or 'Richiesta offerta'}" if is_admin else f"Richiesta #{r['id']} · {r.get('subject') or 'Richiesta offerta'}"
+        with st.expander(title,expanded=False):
+            st.markdown(f"**Stato:** {status}")
+            st.caption(f"Inviata: {r.get('created_at')}")
+            if r.get("notes"): st.info(str(r["notes"]))
+            if r.get("request_file_content") and r.get("request_file_name"):
+                st.download_button("Scarica allegato richiesta",data=bytes(r["request_file_content"]),file_name=str(r["request_file_name"]),key=f"quote_req_download_{r['id']}")
+            if is_admin:
+                response_notes=st.text_area("Note risposta",value=str(r.get("response_notes") or ""),key=f"quote_response_notes_{r['id']}")
+                offer=st.file_uploader("Carica file offerta",type=["pdf","xlsx","xls","docx","doc"],key=f"quote_offer_file_{r['id']}")
+                if st.button("Invia offerta al cliente",type="primary",use_container_width=True,key=f"quote_offer_send_{r['id']}"):
+                    if not offer:
+                        st.error("Carica il file dell'offerta prima dell'invio.")
+                    else:
+                        with db_connection().session as session:
+                            session.execute(text("""UPDATE customer_quote_requests SET status='Offerta disponibile',response_notes=:n,offer_file_name=:fn,offer_file_content=:fc,responded_at=CURRENT_TIMESTAMP WHERE id=:id"""),{"n":response_notes.strip(),"fn":offer.name,"fc":offer.getvalue(),"id":r["id"]}); session.commit()
+                        create_portal_notification("offerta_disponibile",r_code,"Offerta disponibile",f"Risposta alla richiesta #{r['id']}","Richiesta di offerta",f"offerta_disponibile:{r['id']}")
+                        send_client_portal_alert(r_code,"La tua offerta è disponibile nel portale")
+                        st.success("Offerta caricata e cliente avvisato."); st.rerun()
+            else:
+                if r.get("response_notes"): st.info(f"Risposta MD: {r['response_notes']}")
+                if r.get("offer_file_content") and r.get("offer_file_name"):
+                    st.download_button("Scarica offerta",data=bytes(r["offer_file_content"]),file_name=str(r["offer_file_name"]),type="primary",key=f"quote_offer_download_{r['id']}")
+                elif status=="Da elaborare": st.caption("La richiesta è in attesa di elaborazione.")
+
 def booking_requests_page(user):
     ensure_booking_persistence_tables()
     st.markdown("""
@@ -5148,7 +5212,7 @@ with st.sidebar:
     elif user.get("role")=="admin":
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
-            "Ordini e logistica":["Disponibilità","Richieste prenotazione","Ordini Clienti","Conferme Ordine","DDT"],
+            "Ordini e logistica":["Disponibilità","Richieste prenotazione","Richiesta di offerta","Ordini Clienti","Conferme Ordine","DDT"],
             "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Aggiorna dati"],
             "NEWS":["Gestione News"],
             "Appuntamenti":["Richiesta appuntamento"],
@@ -5158,7 +5222,7 @@ with st.sidebar:
     else:
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
-            "Ordini e logistica":["Disponibilità","Richieste prenotazione","Offerte cliente","Conferme Ordine","DDT","Invia Ordine"],
+            "Ordini e logistica":["Disponibilità","Richieste prenotazione","Richiesta di offerta","Offerte cliente","Conferme Ordine","DDT","Invia Ordine"],
             "NEWS":["News e comunicazioni"],
             "Appuntamenti":["Richiesta appuntamento"],
             "Accordi commerciali":["Accordi commerciali"],
@@ -5198,6 +5262,7 @@ if page=="Listini": user_catalogs_page(user);st.stop()
 if page=="Crea offerta": user_offer_page(user);st.stop()
 if page=="Disponibilità": availability_page(user);st.stop()
 if page=="Richieste prenotazione": booking_requests_page(user);st.stop()
+if page=="Richiesta di offerta": quote_requests_page(user);st.stop()
 if page=="Invia Ordine": send_order_page(user);st.stop()
 if page=="Ordini Clienti": send_order_page(user);st.stop()
 if page=="Notifiche": admin_notifications_page(user);st.stop()
