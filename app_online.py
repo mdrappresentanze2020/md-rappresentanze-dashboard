@@ -3013,7 +3013,7 @@ def send_admin_portal_alert(customer_code, alert_title, detail=""):
     settings=st.secrets.get("resend",{})
     api_key=str(settings.get("api_key","")).strip()
     sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
-    recipient=str(settings.get("recipient","mdrappresentanze2020@gmail.com")).strip()
+    recipient=str(settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com"))).strip()
     if not api_key or not recipient:
         return False,"Configurazione email amministrativa non disponibile."
     customer_name=CLIENTS.get(customer_code,{}).get("name",customer_code)
@@ -3740,6 +3740,8 @@ def ensure_commercial_news_table():
                 id SERIAL PRIMARY KEY,news_id INTEGER NOT NULL,customer_code TEXT NOT NULL,first_name TEXT NOT NULL,last_name TEXT NOT NULL,email TEXT NOT NULL,intolerances TEXT,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
             session.execute(text("""CREATE TABLE IF NOT EXISTS customer_appointment_requests(
                 id SERIAL PRIMARY KEY,customer_code TEXT NOT NULL,title TEXT NOT NULL,proposed_at TIMESTAMP NOT NULL,duration_minutes INTEGER NOT NULL DEFAULT 60,notes TEXT,status TEXT NOT NULL DEFAULT 'Proposto',customer_proposed_at TIMESTAMP NULL,customer_notes TEXT,created_by TEXT,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
+            session.execute(text("ALTER TABLE customer_appointment_requests ADD COLUMN IF NOT EXISTS admin_confirmed BOOLEAN NOT NULL DEFAULT FALSE"))
+            session.execute(text("ALTER TABLE customer_appointment_requests ADD COLUMN IF NOT EXISTS client_confirmed BOOLEAN NOT NULL DEFAULT FALSE"))
             session.commit()
     except Exception as exc:
         st.error(f"Impossibile inizializzare le News: {exc}")
@@ -3949,7 +3951,7 @@ def appointment_requests_page(user):
         if submit:
             proposed=datetime.combine(day,tm)
             with db_connection().session as session:
-                session.execute(text("INSERT INTO customer_appointment_requests(customer_code,title,proposed_at,duration_minutes,notes,created_by) VALUES(:c,:t,:p,:d,:n,:u)"),{"c":labels[selected],"t":title.strip() or "Appuntamento commerciale","p":proposed,"d":int(duration),"n":notes.strip(),"u":user.get("username","")})
+                session.execute(text("INSERT INTO customer_appointment_requests(customer_code,title,proposed_at,duration_minutes,notes,created_by,admin_confirmed,client_confirmed) VALUES(:c,:t,:p,:d,:n,:u,TRUE,FALSE)"),{"c":labels[selected],"t":title.strip() or "Appuntamento commerciale","p":proposed,"d":int(duration),"n":notes.strip(),"u":user.get("username","")})
                 session.commit()
             appt_code=labels[selected]
             appt_detail=f"{title.strip() or 'Appuntamento commerciale'} · {proposed.strftime('%d/%m/%Y %H:%M')}"
@@ -4046,18 +4048,25 @@ def appointment_requests_page(user):
                     a1,a2=st.columns(2)
                     if a1.button("Accetta proposta",type="primary",use_container_width=True,key=f"admin_accept_appt_{r['id']}"):
                         with db_connection().session as session:
-                            session.execute(text("UPDATE customer_appointment_requests SET proposed_at=COALESCE(customer_proposed_at,proposed_at),customer_proposed_at=NULL,status='Confermato',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]})
+                            session.execute(text("UPDATE customer_appointment_requests SET proposed_at=COALESCE(customer_proposed_at,proposed_at),customer_proposed_at=NULL,status='Confermato',admin_confirmed=TRUE,client_confirmed=TRUE,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]})
                             session.commit()
                         create_portal_notification("appuntamento_cliente",r_code,"Appuntamento confermato",f"{r.get('title') or 'Appuntamento'} · {when}","Richiesta appuntamento",f"appuntamento_cliente:{r['id']}:accettato")
                         send_client_portal_alert(r_code,"La nuova proposta di appuntamento è stata accettata")
                         st.success("Proposta accettata e cliente avvisato."); st.rerun()
-                    if a2.button("Rifiuta modifica",use_container_width=True,key=f"admin_reject_appt_{r['id']}"):
-                        with db_connection().session as session:
-                            session.execute(text("UPDATE customer_appointment_requests SET customer_proposed_at=NULL,status='Proposto',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]})
-                            session.commit()
-                        create_portal_notification("appuntamento_cliente",r_code,"Modifica appuntamento non accettata",r.get('title') or 'Appuntamento',"Richiesta appuntamento",f"appuntamento_cliente:{r['id']}:modifica_rifiutata")
-                        send_client_portal_alert(r_code,"La modifica proposta non è stata accettata: verifica l'appuntamento nel portale")
-                        st.rerun()
+                    with a2.expander("Proponi altra data"):
+                        base_dt=modified_at or r.get("proposed_at") or datetime.now()
+                        ad=st.date_input("Nuova data",value=base_dt.date(),key=f"admin_counter_date_{r['id']}")
+                        at=st.time_input("Nuova ora",value=base_dt.time(),key=f"admin_counter_time_{r['id']}")
+                        an=st.text_area("Nota al cliente",key=f"admin_counter_note_{r['id']}")
+                        if st.button("Invia controproposta",use_container_width=True,key=f"admin_counter_send_{r['id']}"):
+                            new_dt=datetime.combine(ad,at)
+                            with db_connection().session as session:
+                                session.execute(text("UPDATE customer_appointment_requests SET proposed_at=:p,customer_proposed_at=NULL,notes=:n,status='Proposto',admin_confirmed=TRUE,client_confirmed=FALSE,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"p":new_dt,"n":an.strip(),"id":r["id"]})
+                                session.commit()
+                            detail=f"{r.get('title') or 'Appuntamento'} · {new_dt.strftime('%d/%m/%Y %H:%M')}"
+                            create_portal_notification("appuntamento_cliente",r_code,"Nuova controproposta MD",detail,"Richiesta appuntamento",f"appuntamento_cliente:{r['id']}:controproposta:{new_dt.isoformat()}")
+                            send_client_portal_alert(r_code,"Nuova controproposta di appuntamento")
+                            st.success("Controproposta inviata al cliente."); st.rerun()
         return
 
     # Vista Cliente: mantiene il calendario dettagliato approvato.
@@ -4142,7 +4151,7 @@ def appointment_requests_page(user):
             c1,c2=st.columns(2)
             if c1.button("Conferma appuntamento",type="primary",key=f"confirm_appt_{r['id']}",use_container_width=True):
                 with db_connection().session as session:
-                    session.execute(text("UPDATE customer_appointment_requests SET status='Confermato',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]})
+                    session.execute(text("UPDATE customer_appointment_requests SET status='Confermato',client_confirmed=TRUE,admin_confirmed=TRUE,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]})
                     session.commit()
                 create_portal_notification('appuntamento',customer_code,'Appuntamento confermato',r.get('title') or 'Appuntamento','Richiesta appuntamento',f"appuntamento:{r['id']}:confermato")
                 st.rerun()
@@ -4152,7 +4161,7 @@ def appointment_requests_page(user):
                 nn=st.text_area("Nota",key=f"appt_note_{r['id']}")
                 if st.button("Invia nuova proposta",key=f"appt_modify_{r['id']}",use_container_width=True):
                     with db_connection().session as session:
-                        session.execute(text("UPDATE customer_appointment_requests SET customer_proposed_at=:p,customer_notes=:n,status='Modifica proposta dal cliente',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"p":datetime.combine(nd,nt),"n":nn.strip(),"id":r["id"]})
+                        session.execute(text("UPDATE customer_appointment_requests SET customer_proposed_at=:p,customer_notes=:n,status='Modifica proposta dal cliente',client_confirmed=TRUE,admin_confirmed=FALSE,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"p":datetime.combine(nd,nt),"n":nn.strip(),"id":r["id"]})
                         session.commit()
                     change_detail=f"{r.get('title') or 'Appuntamento'} · {datetime.combine(nd,nt).strftime('%d/%m/%Y %H:%M')}"
                     create_portal_notification('appuntamento',customer_code,'Modifica appuntamento proposta dal cliente',change_detail,'Richiesta appuntamento',f"appuntamento:{r['id']}:modifica")
