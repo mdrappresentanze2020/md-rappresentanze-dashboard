@@ -442,6 +442,11 @@ div[class*="st-key-logout_dashboard"] button div{
   [data-testid="stMetricLabel"] p{font-size:12px!important}
   [data-testid="stMetricValue"]{font-size:16px!important}
 }
+
+/* Elimina richiesta prenotazione: stile chiaro */
+div[class*="st-key-booking_delete_request_"] button{background:#ffffff!important;background-color:#ffffff!important;color:#b42318!important;-webkit-text-fill-color:#b42318!important;border:1px solid #d92d20!important;box-shadow:none!important}
+div[class*="st-key-booking_delete_request_"] button *{color:#b42318!important;-webkit-text-fill-color:#b42318!important}
+div[class*="st-key-booking_delete_request_"] button:hover{background:#fff1f0!important;background-color:#fff1f0!important;border-color:#b42318!important}
 </style>""", unsafe_allow_html=True)
 
 CATEGORIES = ["Applied", "Fancoil", "Home", "Split", "VRF"]
@@ -3930,6 +3935,15 @@ def booking_requests_page(user):
                     st.dataframe(light_table(pd.DataFrame(data)),use_container_width=True,hide_index=True)
                 if r.get("admin_notes"): st.info(f"Nota MD: {r['admin_notes']}")
                 if r.get("processed_at"): st.caption(f"Esito comunicato: {r['processed_at']}")
+            if is_admin and status!="Da verificare":
+                st.markdown("---")
+                confirm_delete=st.checkbox("Confermo l'eliminazione definitiva della richiesta",key=f"booking_delete_confirm_{r['id']}")
+                if st.button("Elimina richiesta",disabled=not confirm_delete,key=f"booking_delete_request_{r['id']}"):
+                    with db_connection().session as session:
+                        session.execute(text("DELETE FROM availability_booking_requests WHERE id=:id"),{"id":r["id"]})
+                        session.commit()
+                    st.success("Richiesta eliminata dalla lista.")
+                    st.rerun()
 
 def availability_page(user):
     st.title('Verifica disponibilità')
