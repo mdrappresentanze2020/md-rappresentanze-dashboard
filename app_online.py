@@ -3408,7 +3408,8 @@ def admin_notifications_page(user):
             delete_field="deleted_by_admin" if is_admin else "deleted_by_customer"
             with db_connection().session as session:
                 session.execute(text(f"UPDATE portal_notifications SET {delete_field}=TRUE WHERE id = ANY(:ids)"),{"ids":selected_ids});session.commit()
-            st.session_state["notif_select_all_read"]=False
+            # Il checkbox e gia stato istanziato in questo run: non modificarne qui il session_state.
+            # Il rerun ricostruisce la pagina con le notifiche eliminate senza causare WidgetAlreadyInstantiatedError.
             st.rerun()
         st.divider()
     for r in rows:
