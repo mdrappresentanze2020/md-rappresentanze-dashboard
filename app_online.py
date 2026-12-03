@@ -4192,13 +4192,19 @@ def appointment_requests_page(user):
             code=str(r.get("customer_code") or "").strip().upper()
             info=CLIENTS.get(code,{})
             name=info.get("name",code) if isinstance(info,dict) else str(info or code)
-            summary.append({"Cliente":name,"Codice":code,"Oggetto":r.get("title") or "","Modelli":r.get("models") or "Non indicati","Data":dt.strftime("%d/%m/%Y") if dt else "","Ora":dt.strftime("%H:%M") if dt else "","Durata":f"{r.get('duration_minutes',0)} min","Stato":str(r.get("status") or "Proposto")})
+            admin_ok=bool(r.get("admin_confirmed")); client_ok=bool(r.get("client_confirmed"))
+            if admin_ok and client_ok: flow_status="Confermato"
+            elif client_ok and not admin_ok: flow_status="Da confermare da MD"
+            else: flow_status="Da confermare dal cliente"
+            summary.append({"Cliente":name,"Codice":code,"Oggetto":r.get("title") or "","Data":dt.strftime("%d/%m/%Y") if dt else "","Ora":dt.strftime("%H:%M") if dt else "","Durata":f"{r.get('duration_minutes',0)} min","Stato":flow_status})
         st.markdown("## Riepilogo richieste appuntamento")
         if summary:
             status_map={
-                "Proposto":("#ff754f","PROPOSTO"),
+                "Da confermare dal cliente":("#ff754f","DA CONFERMARE DAL CLIENTE"),
+                "Da confermare da MD":("#3975d5","DA CONFERMARE DA MD"),
                 "Confermato":("#42c98a","CONFERMATO"),
-                "Modifica proposta dal cliente":("#3975d5","MODIFICA CLIENTE"),
+                "Modifica proposta dal cliente":("#3975d5","DA CONFERMARE DA MD"),
+                "Proposto":("#ff754f","DA CONFERMARE DAL CLIENTE"),
                 "Rifiutato":("#c93e4f","RIFIUTATO"),
             }
             table_rows=[]
@@ -4222,7 +4228,7 @@ def appointment_requests_page(user):
         else:
             st.info("Nessuna richiesta corrisponde ai filtri selezionati.")
 
-        pending_changes=[r for r in filtered_rows if str(r.get("status") or "")=="Modifica proposta dal cliente"]
+        pending_changes=[r for r in filtered_rows if bool(r.get("client_confirmed")) and not bool(r.get("admin_confirmed"))]
         if pending_changes:
             st.markdown("### Proposte del cliente da gestire")
             for r in pending_changes:
@@ -4339,13 +4345,14 @@ def appointment_requests_page(user):
         if r.get("customer_notes"):
             st.caption(f"Nota del cliente: {r['customer_notes']}")
 
-        if not is_admin and status=="Modifica proposta dal cliente":
-            st.info("La nuova data proposta è stata inviata a MD Rappresentanze ed è in attesa di conferma. Non sono necessarie altre operazioni.")
-        elif not is_admin and status not in {"Confermato","Rifiutato"} and proposed:
+        admin_ok=bool(r.get("admin_confirmed")); client_ok=bool(r.get("client_confirmed"))
+        if not is_admin and client_ok and not admin_ok:
+            st.info("La proposta è stata confermata da te ed è in attesa della conferma di MD Rappresentanze.")
+        elif not is_admin and not (admin_ok and client_ok) and status!="Rifiutato" and proposed:
             c1,c2=st.columns(2)
             if c1.button("Conferma appuntamento",type="primary",key=f"confirm_appt_{r['id']}",use_container_width=True):
                 with db_connection().session as session:
-                    session.execute(text("UPDATE customer_appointment_requests SET status='Confermato',client_confirmed=TRUE,admin_confirmed=TRUE,customer_proposed_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]})
+                    session.execute(text("UPDATE customer_appointment_requests SET client_confirmed=TRUE,status=CASE WHEN admin_confirmed=TRUE THEN 'Confermato' ELSE 'Confermato dal cliente - attesa MD' END,customer_proposed_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]})
                     session.commit()
                 detail=f"{r.get('title') or 'Appuntamento'} · {proposed.strftime('%d/%m/%Y %H:%M')}"
                 create_portal_notification('appuntamento',customer_code,'Appuntamento confermato dal cliente',detail,'Richiesta appuntamento',f"appuntamento:{r['id']}:confermato")
