@@ -2992,20 +2992,48 @@ def send_client_portal_alert(customer_code, alert_title):
 
 def send_admin_appointment_alert(customer_code, title, detail):
     settings=st.secrets.get("resend",{})
-    api_key=str(settings.get("api_key","")).strip(); sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
+    api_key=str(settings.get("api_key","")).strip()
+    sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
     raw_recipients=settings.get("admin_alert_recipients",settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com")))
     if isinstance(raw_recipients,(list,tuple)):
-        recipients=[str(x).strip() for x in raw_recipients if str(x).strip()]
+        candidate_recipients=[str(x).strip() for x in raw_recipients]
     else:
-        recipients=[x.strip() for x in re.split(r"[,;]",str(raw_recipients)) if x.strip()]
-    if not api_key or not recipients: return False,"Configurazione email amministrativa non disponibile"
-    customer_name=CLIENTS.get(customer_code,{}).get("name",customer_code)
-    payload={"from":sender,"to":recipients,"subject":f"Portale MD - {title}","html":f"<div style='font-family:Arial,sans-serif'><h2 style='color:#087dac'>{title}</h2><p><b>Cliente:</b> {customer_name}</p><p>{detail}</p><p>Accedi al portale per confermare o proporre una nuova data.</p></div>"}
+        candidate_recipients=[x.strip() for x in re.split(r"[,;]",str(raw_recipients))]
+
+    email_pattern=re.compile(r"^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+$",re.IGNORECASE)
+    valid_recipients=[]
+    invalid_recipients=[]
+    for value in candidate_recipients:
+        cleaned=value.strip().strip("\"'<>[]() ")
+        if cleaned and email_pattern.fullmatch(cleaned):
+            if cleaned.lower() not in {x.lower() for x in valid_recipients}:
+                valid_recipients.append(cleaned)
+        elif cleaned:
+            invalid_recipients.append(cleaned)
+
+    if not api_key:
+        return False,"API key Resend non configurata."
+    if not valid_recipients:
+        detail_invalid=", ".join(invalid_recipients) if invalid_recipients else "nessun indirizzo configurato"
+        return False,f"Nessun destinatario email valido. Controllare: {detail_invalid}"
+
+    customer_info=CLIENTS.get(customer_code,{})
+    customer_name=customer_info.get("name",customer_code) if isinstance(customer_info,dict) else str(customer_info or customer_code)
+    payload={"from":sender,"to":valid_recipients,"subject":f"Portale MD - {title}","html":f"<div style='font-family:Arial,sans-serif'><h2 style='color:#087dac'>{title}</h2><p><b>Cliente:</b> {customer_name}</p><p>{detail}</p><p>Accedi al portale per confermare o proporre una nuova data.</p></div>"}
     try:
         req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode("utf-8"),headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json"},method="POST")
-        with urllib.request.urlopen(req,timeout=25) as response: body=json.loads(response.read().decode("utf-8"))
-        return True,body.get("id","")
-    except Exception as exc: return False,f"{type(exc).__name__}: {exc}"
+        with urllib.request.urlopen(req,timeout=25) as response:
+            body=json.loads(response.read().decode("utf-8"))
+        result=body.get("id","")
+        if invalid_recipients:
+            return True,f"{result} - indirizzi scartati: {', '.join(invalid_recipients)}"
+        return True,result
+    except urllib.error.HTTPError as exc:
+        try: error_detail=exc.read().decode("utf-8")
+        except Exception: error_detail=str(exc)
+        return False,f"HTTP {exc.code} | Destinatari validi: {', '.join(valid_recipients)} | Risposta Resend: {error_detail}"
+    except Exception as exc:
+        return False,f"{type(exc).__name__}: {exc}"
 
 def send_customer_order_receipt(customer_code,catalog,reference,filename):
     settings=st.secrets.get("resend",{})
