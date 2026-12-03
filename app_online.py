@@ -3334,6 +3334,74 @@ def process_unread_notification_reminders():
             if not email: continue
             send_unread_reminder_email(email,f"Promemoria: avvisi non letti nel portale MD ({hours} ore)","Hai avvisi ancora da leggere",client_rows)
 
+
+def ensure_customer_chat_table():
+    def operation(connection):
+        with connection.session as session:
+            session.execute(text("""CREATE TABLE IF NOT EXISTS customer_chat_messages(
+                id BIGSERIAL PRIMARY KEY,customer_code TEXT NOT NULL,sender_role TEXT NOT NULL,
+                message TEXT NOT NULL,is_read_by_admin BOOLEAN NOT NULL DEFAULT FALSE,
+                is_read_by_customer BOOLEAN NOT NULL DEFAULT FALSE,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
+            session.commit()
+    return run_db_with_retry(operation)
+
+def customer_chat_panel(user):
+    ensure_customer_chat_table()
+    is_admin=user.get("role")=="admin"
+    own_code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
+    st.markdown("---")
+    st.subheader("Chat clienti")
+    st.caption("Comunicazioni rapide bidirezionali tra cliente e MD Rappresentanze.")
+    if is_admin:
+        with db_connection().session as session:
+            chat_codes=[str(x[0]).strip().upper() for x in session.execute(text("SELECT DISTINCT customer_code FROM customer_chat_messages ORDER BY customer_code")).all()]
+        if not chat_codes:
+            st.info("Nessuna conversazione cliente avviata.")
+            return
+        labels={f"{CLIENTS.get(c,{}).get('name',c)} · {c}":c for c in chat_codes}
+        selected_label=st.radio("Conversazioni",list(labels.keys()),key="chat_admin_customer",horizontal=True)
+        chat_code=labels[selected_label]
+    else:
+        chat_code=own_code
+    with db_connection().session as session:
+        messages=session.execute(text("SELECT * FROM customer_chat_messages WHERE customer_code=:c ORDER BY created_at ASC LIMIT 300"),{"c":chat_code}).mappings().all()
+        if is_admin:
+            session.execute(text("UPDATE customer_chat_messages SET is_read_by_admin=TRUE WHERE customer_code=:c AND sender_role='cliente'"),{"c":chat_code})
+        else:
+            session.execute(text("UPDATE customer_chat_messages SET is_read_by_customer=TRUE WHERE customer_code=:c AND sender_role='admin'"),{"c":chat_code})
+        session.commit()
+    if messages:
+        for msg in messages:
+            from_admin=str(msg.get("sender_role") or "")=="admin"
+            who="MD Rappresentanze" if from_admin else CLIENTS.get(chat_code,{}).get("name",chat_code)
+            bg="#eef8fc" if from_admin else "#ffffff"
+            border="#8ac9e6" if from_admin else "#d7dde3"
+            st.markdown(f"""<div style="background:{bg};border:1px solid {border};border-radius:10px;padding:10px 12px;margin:6px 0;color:#17212b">
+            <div style="font-weight:700;color:#17212b">{html.escape(str(who))}</div>
+            <div style="color:#17212b;white-space:pre-wrap">{html.escape(str(msg.get('message') or ''))}</div>
+            <div style="font-size:12px;color:#667085;margin-top:5px">{html.escape(str(msg.get('created_at') or ''))}</div></div>""",unsafe_allow_html=True)
+    else:
+        st.info("La conversazione non contiene ancora messaggi.")
+    with st.form(f"chat_send_form_{chat_code}",clear_on_submit=True):
+        message=st.text_area("Scrivi un messaggio",key=f"chat_message_{chat_code}",height=90)
+        send=st.form_submit_button("Invia messaggio",type="primary",use_container_width=True)
+    if send:
+        clean=message.strip()
+        if not clean:
+            st.warning("Scrivi un messaggio prima di inviare.")
+        else:
+            sender="admin" if is_admin else "cliente"
+            with db_connection().session as session:
+                msg_id=session.execute(text("""INSERT INTO customer_chat_messages(customer_code,sender_role,message,is_read_by_admin,is_read_by_customer)
+                    VALUES(:c,:r,:m,:ra,:rc) RETURNING id"""),{"c":chat_code,"r":sender,"m":clean,"ra":is_admin,"rc":not is_admin}).scalar_one()
+                session.commit()
+            if is_admin:
+                create_portal_notification("chat_cliente",chat_code,"Nuovo messaggio da MD Rappresentanze",clean[:180],"Notifiche",f"chat_admin:{msg_id}")
+                send_client_portal_alert(chat_code,"Hai ricevuto un nuovo messaggio nella chat del portale")
+            else:
+                create_portal_notification("chat_admin",chat_code,"Nuovo messaggio cliente",f"{CLIENTS.get(chat_code,{}).get('name',chat_code)}: {clean[:180]}","Notifiche",f"chat_cliente:{msg_id}")
+            st.rerun()
+
 def admin_notifications_page(user):
     ensure_portal_notifications_table()
     st.markdown("""
@@ -3437,6 +3505,7 @@ def admin_notifications_page(user):
                     session.execute(text(f"UPDATE portal_notifications SET {delete_field}=TRUE WHERE id=:id"),{"id":r["id"]}); session.commit()
                 st.rerun()
         st.divider()
+    customer_chat_panel(user)
 
 def send_order_page(user):
     is_admin=user.get('role')=='admin'
