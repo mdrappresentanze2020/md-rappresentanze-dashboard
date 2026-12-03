@@ -2993,10 +2993,14 @@ def send_client_portal_alert(customer_code, alert_title):
 def send_admin_appointment_alert(customer_code, title, detail):
     settings=st.secrets.get("resend",{})
     api_key=str(settings.get("api_key","")).strip(); sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
-    recipient=str(settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com"))).strip()
-    if not api_key or not recipient: return False,"Configurazione email amministrativa non disponibile"
+    raw_recipients=settings.get("admin_alert_recipients",settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com")))
+    if isinstance(raw_recipients,(list,tuple)):
+        recipients=[str(x).strip() for x in raw_recipients if str(x).strip()]
+    else:
+        recipients=[x.strip() for x in re.split(r"[,;]",str(raw_recipients)) if x.strip()]
+    if not api_key or not recipients: return False,"Configurazione email amministrativa non disponibile"
     customer_name=CLIENTS.get(customer_code,{}).get("name",customer_code)
-    payload={"from":sender,"to":[recipient],"subject":f"Portale MD - {title}","html":f"<div style='font-family:Arial,sans-serif'><h2 style='color:#087dac'>{title}</h2><p><b>Cliente:</b> {customer_name}</p><p>{detail}</p><p>Accedi al portale per confermare o proporre una nuova data.</p></div>"}
+    payload={"from":sender,"to":recipients,"subject":f"Portale MD - {title}","html":f"<div style='font-family:Arial,sans-serif'><h2 style='color:#087dac'>{title}</h2><p><b>Cliente:</b> {customer_name}</p><p>{detail}</p><p>Accedi al portale per confermare o proporre una nuova data.</p></div>"}
     try:
         req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode("utf-8"),headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json"},method="POST")
         with urllib.request.urlopen(req,timeout=25) as response: body=json.loads(response.read().decode("utf-8"))
@@ -3811,6 +3815,7 @@ def ensure_commercial_news_table():
                 id SERIAL PRIMARY KEY,customer_code TEXT NOT NULL,title TEXT NOT NULL,proposed_at TIMESTAMP NOT NULL,duration_minutes INTEGER NOT NULL DEFAULT 60,notes TEXT,status TEXT NOT NULL DEFAULT 'Proposto',customer_proposed_at TIMESTAMP NULL,customer_notes TEXT,created_by TEXT,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
             session.execute(text("ALTER TABLE customer_appointment_requests ADD COLUMN IF NOT EXISTS admin_confirmed BOOLEAN NOT NULL DEFAULT FALSE"))
             session.execute(text("ALTER TABLE customer_appointment_requests ADD COLUMN IF NOT EXISTS client_confirmed BOOLEAN NOT NULL DEFAULT FALSE"))
+            session.execute(text("ALTER TABLE customer_appointment_requests ADD COLUMN IF NOT EXISTS models TEXT NULL"))
             session.execute(text("""UPDATE customer_appointment_requests
                 SET status='Modifica proposta dal cliente',client_confirmed=TRUE,admin_confirmed=FALSE
                 WHERE status='Confermato' AND customer_proposed_at IS NOT NULL AND admin_confirmed=FALSE"""))
@@ -4018,6 +4023,7 @@ def appointment_requests_page(user):
         with st.form("appointment_admin_form",clear_on_submit=True):
             selected=st.selectbox("Cliente",list(labels.keys()))
             title=st.text_input("Oggetto",value="Appuntamento commerciale")
+            models=st.text_input("Modelli interessati",placeholder="Es. EDGE EVO 2.0, AQUA Plus, Sphera EVO")
             day=st.date_input("Data proposta")
             tm=st.time_input("Ora proposta")
             duration=st.number_input("Durata (minuti)",min_value=15,max_value=240,value=60,step=15)
@@ -4026,10 +4032,10 @@ def appointment_requests_page(user):
         if submit:
             proposed=datetime.combine(day,tm)
             with db_connection().session as session:
-                session.execute(text("INSERT INTO customer_appointment_requests(customer_code,title,proposed_at,duration_minutes,notes,created_by,admin_confirmed,client_confirmed) VALUES(:c,:t,:p,:d,:n,:u,TRUE,FALSE)"),{"c":labels[selected],"t":title.strip() or "Appuntamento commerciale","p":proposed,"d":int(duration),"n":notes.strip(),"u":user.get("username","")})
+                session.execute(text("INSERT INTO customer_appointment_requests(customer_code,title,models,proposed_at,duration_minutes,notes,created_by,admin_confirmed,client_confirmed) VALUES(:c,:t,:m,:p,:d,:n,:u,TRUE,FALSE)"),{"c":labels[selected],"t":title.strip() or "Appuntamento commerciale","m":models.strip(),"p":proposed,"d":int(duration),"n":notes.strip(),"u":user.get("username","")})
                 session.commit()
             appt_code=labels[selected]
-            appt_detail=f"{title.strip() or 'Appuntamento commerciale'} · {proposed.strftime('%d/%m/%Y %H:%M')}"
+            appt_detail=f"{title.strip() or 'Appuntamento commerciale'} · Modelli: {models.strip() or 'Non indicati'} · {proposed.strftime('%d/%m/%Y %H:%M')}"
             create_portal_notification("appuntamento_cliente",appt_code,"Nuova richiesta appuntamento",appt_detail,"Richiesta appuntamento",f"appuntamento_cliente:{appt_code}:{proposed.isoformat()}:{title.strip()}")
             send_client_portal_alert(appt_code,"Nuova richiesta appuntamento")
             st.success("Richiesta appuntamento registrata e avviso inviato al cliente.")
@@ -4075,7 +4081,7 @@ def appointment_requests_page(user):
             code=str(r.get("customer_code") or "").strip().upper()
             info=CLIENTS.get(code,{})
             name=info.get("name",code) if isinstance(info,dict) else str(info or code)
-            summary.append({"Cliente":name,"Codice":code,"Oggetto":r.get("title") or "","Data":dt.strftime("%d/%m/%Y") if dt else "","Ora":dt.strftime("%H:%M") if dt else "","Durata":f"{r.get('duration_minutes',0)} min","Stato":str(r.get("status") or "Proposto")})
+            summary.append({"Cliente":name,"Codice":code,"Oggetto":r.get("title") or "","Modelli":r.get("models") or "Non indicati","Data":dt.strftime("%d/%m/%Y") if dt else "","Ora":dt.strftime("%H:%M") if dt else "","Durata":f"{r.get('duration_minutes',0)} min","Stato":str(r.get("status") or "Proposto")})
         st.markdown("## Riepilogo richieste appuntamento")
         if summary:
             status_map={
@@ -4155,6 +4161,8 @@ def appointment_requests_page(user):
         customer_name=customer_info.get("name",customer_code) if isinstance(customer_info,dict) else str(customer_info or customer_code)
 
         st.markdown(f"### {r['title']}")
+        if r.get("models"):
+            st.markdown(f"**Modelli:** {r['models']}")
         if is_admin:
             st.markdown(
                 f"""<div style="display:flex;flex-wrap:wrap;gap:12px;margin:4px 0 14px">
