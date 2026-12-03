@@ -3359,6 +3359,9 @@ def admin_notifications_page(user):
     div[class*="st-key-notif_delete_"] button:hover{
         background:#eaf6fb!important;background-color:#eaf6fb!important;border-color:#066b93!important;
     }
+    div[class*="st-key-notif_bulk_delete"] button{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important}
+    div[class*="st-key-notif_bulk_delete"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[class*="st-key-notif_bulk_delete"] button:hover{background:#eaf6fb!important;border-color:#066b93!important}
     </style>
     """,unsafe_allow_html=True)
     st.title("Notifiche")
@@ -3386,6 +3389,28 @@ def admin_notifications_page(user):
                 if ok: st.success(f"Email di test accettata da Resend. ID invio: {result}")
                 else: st.error(f"Invio email non riuscito: {result}")
     if not rows: st.info("Nessuna notifica."); return
+    read_rows=[r for r in rows if bool(r.get("is_read"))]
+    if read_rows:
+        st.markdown("### Gestione notifiche lette")
+        select_all=st.checkbox("Seleziona tutte le notifiche lette",key="notif_select_all_read")
+        selected_ids=[]
+        if select_all:
+            selected_ids=[int(r["id"]) for r in read_rows]
+        else:
+            st.caption("Seleziona le notifiche lette che vuoi rimuovere dalla tua lista.")
+            for r in read_rows:
+                r_code=str(r.get("customer_code") or "").strip().upper(); r_info=CLIENTS.get(r_code,{})
+                r_client=r_info.get("name",r_code) if isinstance(r_info,dict) else str(r_info or r_code)
+                label=f"{r.get('title','Notifica')} · {r_client} · {r.get('created_at')}"
+                if st.checkbox(label,key=f"notif_bulk_select_{r['id']}"):
+                    selected_ids.append(int(r["id"]))
+        if st.button(f"Elimina selezionate ({len(selected_ids)})",disabled=not selected_ids,key="notif_bulk_delete",use_container_width=True):
+            delete_field="deleted_by_admin" if is_admin else "deleted_by_customer"
+            with db_connection().session as session:
+                session.execute(text(f"UPDATE portal_notifications SET {delete_field}=TRUE WHERE id = ANY(:ids)"),{"ids":selected_ids});session.commit()
+            st.session_state["notif_select_all_read"]=False
+            st.rerun()
+        st.divider()
     for r in rows:
         code=str(r.get("customer_code") or "").strip().upper(); info=CLIENTS.get(code,{})
         client=info.get("name",code) if isinstance(info,dict) else str(info or code)
