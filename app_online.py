@@ -5397,7 +5397,7 @@ if not st.session_state.user:
     @media (max-width:600px){
       .stApp{background-position:center top!important;background-size:cover!important}
       .block-container{padding:18px 14px 34px!important;max-width:100%!important}
-      .login-md{position:relative!important;left:auto!important;top:auto!important;width:180px!important;display:block!important;margin:16px 0 8px 4px!important}
+      .login-md{position:relative!important;left:auto!important;top:auto!important;width:210px!important;display:block!important;margin:4px 0 5px 4px!important}
       .login-panel{max-width:none!important;width:100%!important;margin:0 auto!important;padding:4px 0 0!important;text-align:center!important}
       .login-sections-title{font-size:25px!important;text-align:center!important;margin:2px 0 12px!important;padding-bottom:8px!important}
       .login-role{font-size:14px!important;text-align:center!important;margin:4px 0 4px!important}
