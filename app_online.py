@@ -437,24 +437,6 @@ div[class*="st-key-logout_dashboard"] button div{
   [data-testid="stMetricLabel"] p{font-size:12px!important}
   [data-testid="stMetricValue"]{font-size:16px!important}
 }
-
-/* Ottimizzazione smartphone */
-@media (max-width: 700px){
-  [data-testid="stSidebar"]{min-width:0!important;width:0!important;transform:translateX(-100%)!important;overflow:hidden!important;border-right:0!important}
-  [data-testid="stSidebarCollapsedControl"],[data-testid="stExpandSidebarButton"]{display:flex!important;visibility:visible!important;opacity:1!important}
-  [data-testid="stMainBlockContainer"],.block-container{padding:3.5rem .70rem 1.2rem!important;max-width:100%!important}
-  h1{font-size:1.55rem!important;line-height:1.15!important} h2{font-size:1.25rem!important} h3{font-size:1.05rem!important}
-  [data-testid="stForm"]{padding:.75rem!important}
-  [data-testid="stHorizontalBlock"]{gap:.45rem!important;flex-wrap:wrap!important}
-  [data-testid="stHorizontalBlock"] > div{min-width:140px!important;flex:1 1 140px!important}
-  [data-testid="stMetric"]{padding:.45rem!important}
-  [data-testid="stMetricLabel"]{font-size:.72rem!important}
-  [data-testid="stMetricValue"]{font-size:1rem!important}
-  .appt-summary-wrap{border-radius:14px!important;overflow-x:auto!important;-webkit-overflow-scrolling:touch!important}
-  .appt-summary-table{min-width:640px!important;font-size:12px!important}
-  .appt-summary-table th,.appt-summary-table td{padding:9px 8px!important;white-space:normal!important}
-  button{min-height:42px!important}
-}
 </style>""", unsafe_allow_html=True)
 
 CATEGORIES = ["Applied", "Fancoil", "Home", "Split", "VRF"]
@@ -3008,31 +2990,18 @@ def send_client_portal_alert(customer_code, alert_title):
         return False,f"{type(exc).__name__}: {exc}"
 
 
-def send_admin_portal_alert(customer_code, alert_title, detail=""):
-    """Invia all'indirizzo amministrativo una email per una risposta del cliente."""
+def send_admin_appointment_alert(customer_code, title, detail):
     settings=st.secrets.get("resend",{})
-    api_key=str(settings.get("api_key","")).strip()
-    sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
+    api_key=str(settings.get("api_key","")).strip(); sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
     recipient=str(settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com"))).strip()
-    if not api_key or not recipient:
-        return False,"Configurazione email amministrativa non disponibile."
+    if not api_key or not recipient: return False,"Configurazione email amministrativa non disponibile"
     customer_name=CLIENTS.get(customer_code,{}).get("name",customer_code)
-    payload={
-        "from":sender,"to":[recipient],
-        "subject":f"Portale MD - {alert_title}",
-        "html":f"""<div style='font-family:Arial,sans-serif;color:#222;line-height:1.55'>
-        <h2 style='color:#087dac'>Nuovo aggiornamento appuntamento</h2>
-        <p><b>Cliente:</b> {customer_name}</p>
-        <div style='background:#f4f9fc;border-left:4px solid #087dac;padding:12px 16px'><b>{alert_title}</b><br>{detail}</div>
-        <p>Accedi al portale per verificare e gestire la proposta.</p></div>"""
-    }
+    payload={"from":sender,"to":[recipient],"subject":f"Portale MD - {title}","html":f"<div style='font-family:Arial,sans-serif'><h2 style='color:#087dac'>{title}</h2><p><b>Cliente:</b> {customer_name}</p><p>{detail}</p><p>Accedi al portale per confermare o proporre una nuova data.</p></div>"}
     try:
-        req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode("utf-8"),headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json","User-Agent":"MD-Rappresentanze-Dashboard/1.0"},method="POST")
-        with urllib.request.urlopen(req,timeout=25) as response:
-            body=json.loads(response.read().decode("utf-8"))
-        return (True,body.get("id","")) if body.get("id") else (False,str(body))
-    except Exception as exc:
-        return False,f"{type(exc).__name__}: {exc}"
+        req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode("utf-8"),headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json"},method="POST")
+        with urllib.request.urlopen(req,timeout=25) as response: body=json.loads(response.read().decode("utf-8"))
+        return True,body.get("id","")
+    except Exception as exc: return False,f"{type(exc).__name__}: {exc}"
 
 def send_customer_order_receipt(customer_code,catalog,reference,filename):
     settings=st.secrets.get("resend",{})
@@ -3159,38 +3128,6 @@ def create_portal_notification(kind,customer_code,title,detail,target_page,sourc
 
 def admin_notifications_page(user):
     ensure_portal_notifications_table()
-    st.markdown("""
-    <style>
-    div[class*="st-key-notif_open_"] button,
-    div[class*="st-key-notif_read_"] button{
-        background:#ffffff!important;
-        background-color:#ffffff!important;
-        color:#087dac!important;
-        -webkit-text-fill-color:#087dac!important;
-        border:1px solid #087dac!important;
-        border-radius:7px!important;
-        box-shadow:none!important;
-        font-weight:700!important;
-    }
-    div[class*="st-key-notif_open_"] button *,
-    div[class*="st-key-notif_read_"] button *{
-        color:#087dac!important;
-        -webkit-text-fill-color:#087dac!important;
-    }
-    div[class*="st-key-notif_open_"] button:hover,
-    div[class*="st-key-notif_read_"] button:hover{
-        background:#eaf6fb!important;
-        background-color:#eaf6fb!important;
-        border-color:#066b93!important;
-        color:#066b93!important;
-    }
-    div[class*="st-key-notif_open_"] button:hover *,
-    div[class*="st-key-notif_read_"] button:hover *{
-        color:#066b93!important;
-        -webkit-text-fill-color:#066b93!important;
-    }
-    </style>
-    """,unsafe_allow_html=True)
     st.title("Notifiche")
     is_admin=user.get("role")=="admin"
     code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
@@ -3742,6 +3679,12 @@ def ensure_commercial_news_table():
                 id SERIAL PRIMARY KEY,customer_code TEXT NOT NULL,title TEXT NOT NULL,proposed_at TIMESTAMP NOT NULL,duration_minutes INTEGER NOT NULL DEFAULT 60,notes TEXT,status TEXT NOT NULL DEFAULT 'Proposto',customer_proposed_at TIMESTAMP NULL,customer_notes TEXT,created_by TEXT,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
             session.execute(text("ALTER TABLE customer_appointment_requests ADD COLUMN IF NOT EXISTS admin_confirmed BOOLEAN NOT NULL DEFAULT FALSE"))
             session.execute(text("ALTER TABLE customer_appointment_requests ADD COLUMN IF NOT EXISTS client_confirmed BOOLEAN NOT NULL DEFAULT FALSE"))
+            session.execute(text("""UPDATE customer_appointment_requests
+                SET status='Modifica proposta dal cliente',client_confirmed=TRUE,admin_confirmed=FALSE
+                WHERE status='Confermato' AND customer_proposed_at IS NOT NULL AND admin_confirmed=FALSE"""))
+            session.execute(text("""UPDATE customer_appointment_requests
+                SET admin_confirmed=TRUE,client_confirmed=TRUE
+                WHERE status='Confermato' AND customer_proposed_at IS NULL"""))
             session.commit()
     except Exception as exc:
         st.error(f"Impossibile inizializzare le News: {exc}")
@@ -4030,43 +3973,41 @@ def appointment_requests_page(user):
         else:
             st.info("Nessuna richiesta corrisponde ai filtri selezionati.")
 
-        modified_rows=[r for r in filtered_rows if str(r.get("status") or "")=="Modifica proposta dal cliente"]
-        if modified_rows:
-            st.markdown("### Proposte del cliente da approvare")
-            for r in modified_rows:
-                modified_at=r.get("customer_proposed_at")
-                if not hasattr(modified_at,"strftime"):
-                    try: modified_at=datetime.fromisoformat(str(modified_at))
-                    except Exception: modified_at=None
+        pending_changes=[r for r in filtered_rows if str(r.get("status") or "")=="Modifica proposta dal cliente"]
+        if pending_changes:
+            st.markdown("### Proposte del cliente da gestire")
+            for r in pending_changes:
+                new_dt=r.get("customer_proposed_at")
+                if not hasattr(new_dt,"strftime"):
+                    try: new_dt=datetime.fromisoformat(str(new_dt))
+                    except Exception: new_dt=None
                 r_code=str(r.get("customer_code") or "").strip().upper()
                 r_name=CLIENTS.get(r_code,{}).get("name",r_code)
-                when=modified_at.strftime("%d/%m/%Y alle %H:%M") if modified_at else "Data non disponibile"
+                when=new_dt.strftime("%d/%m/%Y alle %H:%M") if new_dt else "Data non disponibile"
                 with st.container(border=True):
                     st.markdown(f"**{r_name}** · {r.get('title') or 'Appuntamento'}")
-                    st.write(f"Nuova proposta: **{when}**")
+                    st.write(f"Proposta cliente: **{when}**")
                     if r.get("customer_notes"): st.caption(f"Nota cliente: {r['customer_notes']}")
                     a1,a2=st.columns(2)
-                    if a1.button("Accetta proposta",type="primary",use_container_width=True,key=f"admin_accept_appt_{r['id']}"):
+                    if a1.button("Accetta proposta",type="primary",use_container_width=True,key=f"accept_client_proposal_{r['id']}"):
                         with db_connection().session as session:
-                            session.execute(text("UPDATE customer_appointment_requests SET proposed_at=COALESCE(customer_proposed_at,proposed_at),customer_proposed_at=NULL,status='Confermato',admin_confirmed=TRUE,client_confirmed=TRUE,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]})
-                            session.commit()
-                        create_portal_notification("appuntamento_cliente",r_code,"Appuntamento confermato",f"{r.get('title') or 'Appuntamento'} · {when}","Richiesta appuntamento",f"appuntamento_cliente:{r['id']}:accettato")
-                        send_client_portal_alert(r_code,"La nuova proposta di appuntamento è stata accettata")
-                        st.success("Proposta accettata e cliente avvisato."); st.rerun()
+                            session.execute(text("UPDATE customer_appointment_requests SET proposed_at=COALESCE(customer_proposed_at,proposed_at),customer_proposed_at=NULL,status='Confermato',admin_confirmed=TRUE,client_confirmed=TRUE,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]}); session.commit()
+                        create_portal_notification("appuntamento_cliente",r_code,"Appuntamento confermato",f"{r.get('title') or 'Appuntamento'} · {when}","Richiesta appuntamento",f"appt:{r['id']}:accepted")
+                        send_client_portal_alert(r_code,"La proposta di appuntamento è stata accettata")
+                        st.rerun()
                     with a2.expander("Proponi altra data"):
-                        base_dt=modified_at or r.get("proposed_at") or datetime.now()
-                        ad=st.date_input("Nuova data",value=base_dt.date(),key=f"admin_counter_date_{r['id']}")
-                        at=st.time_input("Nuova ora",value=base_dt.time(),key=f"admin_counter_time_{r['id']}")
-                        an=st.text_area("Nota al cliente",key=f"admin_counter_note_{r['id']}")
-                        if st.button("Invia controproposta",use_container_width=True,key=f"admin_counter_send_{r['id']}"):
-                            new_dt=datetime.combine(ad,at)
+                        base=new_dt or r.get("proposed_at") or datetime.now()
+                        nd=st.date_input("Nuova data",value=base.date(),key=f"admin_new_date_{r['id']}")
+                        nt=st.time_input("Nuova ora",value=base.time(),key=f"admin_new_time_{r['id']}")
+                        nn=st.text_area("Nota al cliente",key=f"admin_new_note_{r['id']}")
+                        if st.button("Invia controproposta",use_container_width=True,key=f"admin_counter_{r['id']}"):
+                            counter=datetime.combine(nd,nt)
                             with db_connection().session as session:
-                                session.execute(text("UPDATE customer_appointment_requests SET proposed_at=:p,customer_proposed_at=NULL,notes=:n,status='Proposto',admin_confirmed=TRUE,client_confirmed=FALSE,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"p":new_dt,"n":an.strip(),"id":r["id"]})
-                                session.commit()
-                            detail=f"{r.get('title') or 'Appuntamento'} · {new_dt.strftime('%d/%m/%Y %H:%M')}"
-                            create_portal_notification("appuntamento_cliente",r_code,"Nuova controproposta MD",detail,"Richiesta appuntamento",f"appuntamento_cliente:{r['id']}:controproposta:{new_dt.isoformat()}")
+                                session.execute(text("UPDATE customer_appointment_requests SET proposed_at=:p,customer_proposed_at=NULL,notes=:n,status='Proposto',admin_confirmed=TRUE,client_confirmed=FALSE,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"p":counter,"n":nn.strip(),"id":r["id"]}); session.commit()
+                            detail=f"{r.get('title') or 'Appuntamento'} · {counter.strftime('%d/%m/%Y %H:%M')}"
+                            create_portal_notification("appuntamento_cliente",r_code,"Nuova controproposta MD",detail,"Richiesta appuntamento",f"appt:{r['id']}:counter:{counter.isoformat()}")
                             send_client_portal_alert(r_code,"Nuova controproposta di appuntamento")
-                            st.success("Controproposta inviata al cliente."); st.rerun()
+                            st.rerun()
         return
 
     # Vista Cliente: mantiene il calendario dettagliato approvato.
@@ -4151,7 +4092,7 @@ def appointment_requests_page(user):
             c1,c2=st.columns(2)
             if c1.button("Conferma appuntamento",type="primary",key=f"confirm_appt_{r['id']}",use_container_width=True):
                 with db_connection().session as session:
-                    session.execute(text("UPDATE customer_appointment_requests SET status='Confermato',client_confirmed=TRUE,admin_confirmed=TRUE,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]})
+                    session.execute(text("UPDATE customer_appointment_requests SET status='Confermato',client_confirmed=TRUE,admin_confirmed=TRUE,customer_proposed_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]})
                     session.commit()
                 create_portal_notification('appuntamento',customer_code,'Appuntamento confermato',r.get('title') or 'Appuntamento','Richiesta appuntamento',f"appuntamento:{r['id']}:confermato")
                 st.rerun()
@@ -4163,11 +4104,9 @@ def appointment_requests_page(user):
                     with db_connection().session as session:
                         session.execute(text("UPDATE customer_appointment_requests SET customer_proposed_at=:p,customer_notes=:n,status='Modifica proposta dal cliente',client_confirmed=TRUE,admin_confirmed=FALSE,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"p":datetime.combine(nd,nt),"n":nn.strip(),"id":r["id"]})
                         session.commit()
-                    change_detail=f"{r.get('title') or 'Appuntamento'} · {datetime.combine(nd,nt).strftime('%d/%m/%Y %H:%M')}"
-                    create_portal_notification('appuntamento',customer_code,'Modifica appuntamento proposta dal cliente',change_detail,'Richiesta appuntamento',f"appuntamento:{r['id']}:modifica")
-                    sent_admin,admin_result=send_admin_portal_alert(customer_code,"Modifica appuntamento proposta dal cliente",change_detail)
-                    if sent_admin: st.success("Nuova proposta inviata. MD Rappresentanze è stata avvisata via email.")
-                    else: st.warning(f"Proposta salvata nel portale, ma l'email amministrativa non è partita: {admin_result}")
+                    detail=f"{r.get('title') or 'Appuntamento'} · {datetime.combine(nd,nt).strftime('%d/%m/%Y %H:%M')}"
+                    create_portal_notification('appuntamento',customer_code,'Modifica appuntamento proposta dal cliente',detail,'Richiesta appuntamento',f"appuntamento:{r['id']}:modifica")
+                    send_admin_appointment_alert(customer_code,"Modifica appuntamento proposta dal cliente",detail)
                     st.rerun()
         st.divider()
 
