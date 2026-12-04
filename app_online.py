@@ -4269,6 +4269,9 @@ def availability_page(user):
         st.session_state[cart_key]=saved_cart
         st.session_state[notes_key]=saved_notes
     tab_search,tab_cart,tab_requests=st.tabs(['Cerca',f"Carrello ({len(st.session_state[cart_key])})",'Richieste 72h'])
+    cart_notice=st.session_state.pop('availability_cart_notice',None)
+    if cart_notice:
+        st.success(cart_notice)
     with tab_search:
         search=st.text_input('Codice prodotto o modello',placeholder='Esempio: 87512510 oppure TC3-7')
         if not search.strip():
@@ -4328,7 +4331,10 @@ def availability_page(user):
                         note='Data disponibilità precedente a oggi: da verificare' if is_past else ('Disponibilità futura: da confermare' if booking_date!=today else '')
                         st.session_state[cart_key][code]={'codice':code,'modello':model,'quantita':new_qty,'disponibile_oggi':booking_qty,'data':booking_date,'nota':note}
                         save_booking_draft(customer_code,st.session_state[cart_key],st.session_state.get(notes_key,''))
-                        st.success('Prodotto aggiunto al carrello e salvato.')
+                        # Mantiene la pagina Disponibilità e forza subito il ricalcolo del contatore Carrello.
+                        st.session_state['sidebar_selected_page']='Disponibilità'
+                        st.session_state['availability_cart_notice']='Prodotto aggiunto al carrello.'
+                        st.rerun()
     with tab_cart:
         cart=st.session_state[cart_key]
         if not cart:st.info('Il carrello prenotazioni è vuoto.')
