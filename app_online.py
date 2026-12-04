@@ -4225,6 +4225,14 @@ def availability_page(user):
       button[data-baseweb="tab"] p{font-size:13px!important;line-height:1.15!important;white-space:normal!important}
       div[data-baseweb="tab-highlight"]{display:none!important}
     }
+    .availability-mobile-table-wrap{width:100%;overflow:hidden;margin:10px 0 12px;border:1px solid #cfd6dc;border-radius:10px;background:#fff}
+    .availability-mobile-table{width:100%;border-collapse:collapse;table-layout:fixed;background:#fff;color:#17212b}
+    .availability-mobile-table th,.availability-mobile-table td{padding:11px 12px;border-bottom:1px solid #d7dde3;text-align:left;color:#17212b;background:#fff;white-space:normal;overflow-wrap:anywhere}
+    .availability-mobile-table th{background:#eef8fc;font-weight:700;color:#17212b}
+    .availability-mobile-table th:first-child,.availability-mobile-table td:first-child{width:38%}
+    .availability-mobile-table th:last-child,.availability-mobile-table td:last-child{width:62%;text-align:right}
+    .availability-mobile-table tr:last-child td{border-bottom:0}
+    @media(max-width:600px){.availability-mobile-table th,.availability-mobile-table td{font-size:15px!important;padding:10px 9px!important}}
     </style>''',unsafe_allow_html=True)
     st.title('Verifica disponibilità')
     is_admin=user.get('role')=='admin'
@@ -4287,7 +4295,9 @@ def availability_page(user):
                 st.subheader(f"{code} · {model}")
                 if code in PRODUCT_MODEL_MAP and str(row.get('descrizione','')).strip() and str(row.get('descrizione','')).strip()!=model:
                     st.caption('Descrizione verificata sul listino ufficiale.')
-                if first_four:st.dataframe(light_table(pd.DataFrame([{'Data':d,'Quantità disponibile':q} for d,q in first_four])),use_container_width=True,hide_index=True)
+                if first_four:
+                    availability_rows=''.join([f'<tr><td>{html.escape(str(d))}</td><td>{html.escape(str(q))}</td></tr>' for d,q in first_four])
+                    st.markdown(f'''<div class="availability-mobile-table-wrap"><table class="availability-mobile-table"><thead><tr><th>Data</th><th>Quantità disponibile</th></tr></thead><tbody>{availability_rows}</tbody></table></div>''',unsafe_allow_html=True)
                 else:st.error('Prodotto non disponibile nelle date pubblicate.')
                 now=datetime.now();today=now.strftime('%d/%m')
                 today_qty=next((q for d,q in quantities if d==today),0)
