@@ -4069,6 +4069,18 @@ def quote_requests_page(user):
     div[class*="st-key-quote_"] button{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important}
     div[class*="st-key-quote_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
     div[class*="st-key-quote_"] button:hover{background:#eaf6fb!important;border-color:#066b93!important}
+    @media(max-width:600px){
+      .main .block-container{padding-top:.65rem!important;padding-left:12px!important;padding-right:12px!important;padding-bottom:120px!important}
+      h1{font-size:34px!important;line-height:1.08!important;margin-top:0!important;margin-bottom:4px!important}
+      [data-testid="stCaptionContainer"]{margin-bottom:8px!important}
+      [data-testid="stForm"]{margin-top:8px!important;padding:14px 12px!important;border-radius:12px!important}
+      [data-testid="stForm"] [data-testid="stVerticalBlock"]{gap:.55rem!important}
+      [data-testid="stTextArea"] textarea{min-height:120px!important}
+      [data-testid="stFileUploader"] section{min-height:92px!important;padding:10px!important;background:#f8fbfd!important}
+      [data-testid="stFileUploader"] button{background:#fff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important}
+      [data-testid="stFileUploader"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+      [data-testid="stFormSubmitButton"]{margin-bottom:20px!important}
+    }
     </style>
     """,unsafe_allow_html=True)
     code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
