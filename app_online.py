@@ -4232,7 +4232,15 @@ def availability_page(user):
     .availability-mobile-table th:first-child,.availability-mobile-table td:first-child{width:38%}
     .availability-mobile-table th:last-child,.availability-mobile-table td:last-child{width:62%;text-align:right}
     .availability-mobile-table tr:last-child td{border-bottom:0}
-    @media(max-width:600px){.availability-mobile-table th,.availability-mobile-table td{font-size:15px!important;padding:10px 9px!important}}
+    .availability-past-warning{background:#fff7dc;border:1px solid #e4c66a;border-radius:10px;padding:12px 14px;color:#3d3212;margin:10px 0 12px;line-height:1.4}
+    div[class*="st-key-cart_add_"] button{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;border-radius:9px!important;box-shadow:none!important;font-weight:700!important}
+    div[class*="st-key-cart_add_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    @media(max-width:600px){
+      .availability-mobile-table th,.availability-mobile-table td{font-size:15px!important;padding:10px 9px!important}
+      .availability-past-warning{font-size:15px!important;padding:11px 12px!important}
+      div[class*="st-key-cart_add_"]{margin-bottom:92px!important}
+      div[class*="st-key-cart_add_"] button{min-height:44px!important;font-size:15px!important}
+    }
     </style>''',unsafe_allow_html=True)
     st.title('Verifica disponibilità')
     is_admin=user.get('role')=='admin'
@@ -4310,7 +4318,8 @@ def availability_page(user):
                 if booking_qty>0:
                     title='Disponibile oggi' if booking_date==today else f'Disponibilità indicata al {booking_date}'
                     st.markdown(f'<div style="background:#f7f7f7;border:1px solid #e2e2e2;border-radius:8px;padding:16px 18px;margin:12px 0;"><div style="color:#111111 !important;font-size:16px;font-weight:700;">{title}: {booking_qty} unità</div></div>',unsafe_allow_html=True)
-                    if is_past:st.warning(f'Data disponibilità precedente a oggi ({booking_date}): quantità da verificare prima della conferma definitiva. La richiesta di prenotazione può comunque essere inviata.')
+                    if is_past:
+                        st.markdown(f'''<div class="availability-past-warning">Data disponibilità precedente a oggi ({html.escape(str(booking_date))}): quantità da verificare prima della conferma definitiva. La richiesta di prenotazione può comunque essere inviata.</div>''',unsafe_allow_html=True)
                     elif booking_date!=today:st.info(f'Prenotazione riferita alla disponibilità indicata per il {booking_date}; conferma definitiva soggetta a verifica.')
                     qty=st.number_input('Quantità da aggiungere al carrello',min_value=1,max_value=booking_qty,value=1,step=1,key=f"cart_qty_{code}")
                     if st.button('Aggiungi al carrello prenotazioni',type='primary',use_container_width=True,key=f"cart_add_{code}"):
