@@ -4162,8 +4162,10 @@ def booking_requests_page(user):
         with st.expander(title,expanded=False):
             color=status_colors.get(status,"#6b7280")
             st.markdown(f"<span style='background:{color};color:white;padding:5px 12px;border-radius:999px;font-weight:800'>{html.escape(status)}</span>",unsafe_allow_html=True)
-            st.caption(f"Inviata: {r.get('created_at')} · Scadenza originale: {r.get('expires_at')}")
-            if r.get("notes"): st.info(str(r["notes"]))
+            st.caption(f"Inviata: {format_portal_datetime_mobile(r.get('created_at'))} · Scadenza: {format_portal_datetime_mobile(r.get('expires_at'))}")
+            if r.get("notes"):
+                note_html=html.escape(str(r["notes"]))
+                st.markdown(f"<div style='background:#eef8fc;border:1px solid #9fd4ea;border-radius:10px;padding:11px 12px;color:#17212b;margin:10px 0;line-height:1.4'>{note_html}</div>",unsafe_allow_html=True)
             if is_admin and status=="Da verificare":
                 st.markdown("**Verifica quantità realmente prenotabili**")
                 confirmed_rows=[]
@@ -4202,9 +4204,19 @@ def booking_requests_page(user):
                     data=[]
                     for item in display_items:
                         data.append({"Codice":item.get("codice",""),"Modello":item.get("modello",""),"Richiesti":item.get("quantita",0),"Confermati":item.get("quantita_confermata",item.get("quantita",0) if status=="Accettata" else "")})
-                    st.dataframe(light_table(pd.DataFrame(data)),use_container_width=True,hide_index=True)
-                if r.get("admin_notes"): st.info(f"Nota MD: {r['admin_notes']}")
-                if r.get("processed_at"): st.caption(f"Esito comunicato: {r['processed_at']}")
+                    if is_admin:
+                        st.dataframe(light_table(pd.DataFrame(data)),use_container_width=True,hide_index=True)
+                    else:
+                        cards=[]
+                        for row in data:
+                            code_html=html.escape(str(row["Codice"])); model_html=html.escape(str(row["Modello"]))
+                            req_html=html.escape(str(row["Richiesti"])); conf_html=html.escape(str(row["Confermati"]))
+                            cards.append(f"<div style='background:#fff;border:1px solid #cfd6dc;border-radius:10px;padding:11px 12px;margin:8px 0;color:#17212b'><div style='font-weight:700;margin-bottom:5px'>{code_html} - {model_html}</div><div>Richiesti: <b>{req_html}</b></div><div>Confermati: <b>{conf_html}</b></div></div>")
+                        st.markdown(''.join(cards),unsafe_allow_html=True)
+                if r.get("admin_notes"):
+                    admin_note_html=html.escape(str(r["admin_notes"]))
+                    st.markdown(f"<div style='background:#eef8fc;border:1px solid #9fd4ea;border-radius:10px;padding:11px 12px;color:#17212b;margin:10px 0;line-height:1.4'><b>Nota MD:</b> {admin_note_html}</div>",unsafe_allow_html=True)
+                if r.get("processed_at"): st.caption(f"Esito comunicato: {format_portal_datetime_mobile(r.get('processed_at'))}")
             if is_admin and status!="Da verificare":
                 st.markdown("---")
                 confirm_delete=st.checkbox("Confermo l'eliminazione definitiva della richiesta",key=f"booking_delete_confirm_{r['id']}")
