@@ -4069,6 +4069,8 @@ def quote_requests_page(user):
     div[class*="st-key-quote_"] button{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important}
     div[class*="st-key-quote_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
     div[class*="st-key-quote_"] button:hover{background:#eaf6fb!important;border-color:#066b93!important}
+    div[class*="st-key-quote_offer_download_"] button{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;border-radius:9px!important;box-shadow:none!important;font-weight:700!important}
+    div[class*="st-key-quote_offer_download_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
     @media(max-width:600px){
       .main .block-container{padding-top:.65rem!important;padding-left:12px!important;padding-right:12px!important;padding-bottom:120px!important}
       h1{font-size:34px!important;line-height:1.08!important;margin-top:0!important;margin-bottom:4px!important}
@@ -4135,7 +4137,9 @@ def quote_requests_page(user):
                         st.session_state['quote_offer_notice']='Offerta inviata correttamente al cliente. Il cliente è stato avvisato.'
                         st.rerun()
             else:
-                if r.get("response_notes"): st.info(f"Risposta MD: {r['response_notes']}")
+                if r.get("response_notes"):
+                    response_note_html=html.escape(str(r["response_notes"]))
+                    st.markdown(f"<div style='background:#eef8fc;border:1px solid #9fd4ea;border-radius:10px;padding:11px 12px;color:#17212b;margin:10px 0;line-height:1.4'><b>Risposta MD:</b> {response_note_html}</div>",unsafe_allow_html=True)
                 if r.get("offer_file_content") and r.get("offer_file_name"):
                     st.download_button("Scarica offerta",data=bytes(r["offer_file_content"]),file_name=str(r["offer_file_name"]),type="primary",key=f"quote_offer_download_{r['id']}")
                 elif status=="Da elaborare": st.caption("La richiesta è in attesa di elaborazione.")
