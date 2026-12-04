@@ -1589,8 +1589,9 @@ def document_archive_page(user,document_type):
     is_admin=user.get("role")=="admin";title="Conferme Ordine" if document_type=="conferma" else "DDT"
     st.markdown(f"""
     <style>
-    div[class*="st-key-archive_download_{document_type}_"] button{{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;border-radius:9px!important;box-shadow:none!important;font-weight:700!important}}
-    div[class*="st-key-archive_download_{document_type}_"] button *{{color:#087dac!important;-webkit-text-fill-color:#087dac!important}}
+    div[data-testid="stDownloadButton"] button[kind="primary"]{{background:#ffffff!important;background-color:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;border-radius:9px!important;box-shadow:none!important;font-weight:700!important}}
+    div[data-testid="stDownloadButton"] button[kind="primary"] *{{color:#087dac!important;-webkit-text-fill-color:#087dac!important}}
+    div[data-testid="stDownloadButton"] button[kind="primary"]:hover{{background:#eef8fc!important;background-color:#eef8fc!important;border-color:#066b93!important;color:#066b93!important}}
     @media(max-width:600px){{
       .main .block-container{{padding-top:.7rem!important;padding-bottom:130px!important}}
       h1{{font-size:35px!important;line-height:1.08!important;margin-top:0!important;margin-bottom:4px!important}}
