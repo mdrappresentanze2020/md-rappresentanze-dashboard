@@ -3366,6 +3366,9 @@ def customer_chat_panel(user):
     }
     </style>""",unsafe_allow_html=True)
     st.caption("Comunicazioni rapide bidirezionali tra cliente e MD Rappresentanze.")
+    if st.button("Aggiorna conversazione",key=f"chat_refresh_{own_code or 'admin'}",use_container_width=True):
+        st.session_state["sidebar_selected_page"]="Chat clienti"
+        st.rerun()
     if is_admin:
         with db_connection().session as session:
             chat_codes=[str(x[0]).strip().upper() for x in session.execute(text("SELECT DISTINCT customer_code FROM customer_chat_messages ORDER BY customer_code")).all()]
@@ -5498,6 +5501,7 @@ with st.sidebar:
             st.session_state["sidebar_selected_page"]="Chat clienti"
             st.rerun()
     if st.button("Aggiorna", type="primary", use_container_width=True, key="refresh_dashboard"):
+        # Mantiene sidebar_selected_page: il refresh resta nella sezione corrente.
         st.rerun()
     if st.button("Esci", key="logout_dashboard"):
         delete_browser_cookie(SESSION_COOKIE_NAME)
