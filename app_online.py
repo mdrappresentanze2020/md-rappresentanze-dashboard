@@ -3358,6 +3358,10 @@ def customer_chat_panel(user):
     is_admin=user.get("role")=="admin"
     own_code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
     st.markdown("""<style>
+
+    div[class*="st-key-chat_refresh_visible_"] button{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;border-radius:9px!important;box-shadow:none!important;font-weight:700!important;min-height:44px!important}
+    div[class*="st-key-chat_refresh_visible_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[class*="st-key-chat_refresh_visible_"] button:hover{background:#eef8fc!important;border-color:#066b93!important}
     div[class*="st-key-chat_send_form_"]{margin-top:0!important}
     @media(max-width:600px){
       div[class*="st-key-chat_send_form_"]{margin-top:-6px!important;padding-top:0!important}
@@ -3366,9 +3370,6 @@ def customer_chat_panel(user):
     }
     </style>""",unsafe_allow_html=True)
     st.caption("Comunicazioni rapide bidirezionali tra cliente e MD Rappresentanze.")
-    if st.button("Aggiorna conversazione",key=f"chat_refresh_{own_code or 'admin'}",use_container_width=True):
-        st.session_state["sidebar_selected_page"]="Chat clienti"
-        st.rerun()
     if is_admin:
         with db_connection().session as session:
             chat_codes=[str(x[0]).strip().upper() for x in session.execute(text("SELECT DISTINCT customer_code FROM customer_chat_messages ORDER BY customer_code")).all()]
@@ -3387,6 +3388,10 @@ def customer_chat_panel(user):
         else:
             session.execute(text("UPDATE customer_chat_messages SET is_read_by_customer=TRUE WHERE customer_code=:c AND sender_role='admin'"),{"c":chat_code})
         session.commit()
+    # Comando di aggiornamento ben visibile subito sopra il campo messaggio.
+    if st.button("↻ Aggiorna conversazione",key=f"chat_refresh_visible_{chat_code}",use_container_width=True):
+        st.session_state["sidebar_selected_page"]="Chat clienti"
+        st.rerun()
     # Composer subito sotto l'intestazione: su smartphone resta sempre in alto.
     with st.form(f"chat_send_form_{chat_code}",clear_on_submit=True):
         message=st.text_area("Scrivi un messaggio",key=f"chat_message_{chat_code}",height=90)
