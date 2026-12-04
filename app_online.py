@@ -3574,9 +3574,9 @@ def send_order_page(user):
         return
     st.markdown('''
     <style>
-    div[data-testid="stFormSubmitButton"] button[kind="primary"]{background:#ffffff!important;background-color:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important;font-weight:700!important}
-    div[data-testid="stFormSubmitButton"] button[kind="primary"] *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
-    div[data-testid="stFormSubmitButton"] button[kind="primary"]:hover{background:#eef8fc!important;background-color:#eef8fc!important;border-color:#066b93!important}
+    div[data-testid="stFormSubmitButton"] button{background:#ffffff!important;background-color:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important;font-weight:700!important}
+    div[data-testid="stFormSubmitButton"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[data-testid="stFormSubmitButton"] button:hover{background:#eef8fc!important;background-color:#eef8fc!important;border-color:#066b93!important;color:#066b93!important;-webkit-text-fill-color:#066b93!important}
     .order-mobile-card{background:#fff;border:1px solid #d7dde3;border-radius:11px;padding:12px 13px;margin:9px 0;color:#17212b;box-shadow:0 1px 2px rgba(0,0,0,.03)}
     .order-mobile-card .order-ref{font-size:1.04rem;font-weight:800;color:#087dac;margin-bottom:6px}
     .order-mobile-card .order-row{display:flex;justify-content:space-between;gap:12px;padding:3px 0;border-bottom:1px solid #eef1f4}
@@ -3598,7 +3598,7 @@ def send_order_page(user):
         reference=st.text_input('Riferimento ordine cliente')
         notes=st.text_area('Note')
         uploaded=st.file_uploader('Ordine in PDF',type=['pdf'])
-        submitted=st.form_submit_button('Invia ordine',type='primary',use_container_width=True)
+        submitted=st.form_submit_button('Invia ordine',type='secondary',use_container_width=True)
     if submitted:
         if not uploaded: st.error('Seleziona un file PDF.')
         else:
