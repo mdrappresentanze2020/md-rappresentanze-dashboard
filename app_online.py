@@ -3426,6 +3426,17 @@ def customer_chat_panel(user):
                 create_portal_notification("chat_admin",chat_code,"Nuovo messaggio cliente",f"{CLIENTS.get(chat_code,{}).get('name',chat_code)}: {clean[:180]}","Notifiche",f"chat_cliente:{msg_id}")
             st.rerun()
 
+def format_portal_datetime_mobile(value):
+    if not value:
+        return ""
+    try:
+        if hasattr(value,"strftime"):
+            return value.strftime("%d/%m/%Y %H:%M")
+        parsed=pd.to_datetime(value)
+        return parsed.strftime("%d/%m/%Y %H:%M")
+    except Exception:
+        return str(value).split(".")[0]
+
 def admin_notifications_page(user):
     ensure_portal_notifications_table()
     st.markdown("""
@@ -3454,6 +3465,15 @@ def admin_notifications_page(user):
     div[class*="st-key-notif_bulk_delete"] button{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important}
     div[class*="st-key-notif_bulk_delete"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
     div[class*="st-key-notif_bulk_delete"] button:hover{background:#eaf6fb!important;border-color:#066b93!important}
+    @media(max-width:600px){
+      .main .block-container{padding-top:.8rem!important;padding-left:12px!important;padding-right:12px!important}
+      h1{font-size:34px!important;line-height:1.08!important;margin-top:0!important;margin-bottom:10px!important}
+      h3{font-size:21px!important;line-height:1.2!important;margin-top:8px!important;margin-bottom:6px!important}
+      div[data-testid="stCheckbox"]{margin-top:2px!important;margin-bottom:3px!important}
+      div[data-testid="stCheckbox"] label p{font-size:16px!important;line-height:1.25!important}
+      div[data-testid="stCheckbox"] label span[data-testid="stCheckbox"]{transform:scale(.82)!important;transform-origin:left center!important}
+      div[class*="st-key-notif_bulk_delete"] button{min-height:42px!important;margin-bottom:6px!important}
+    }
     </style>
     """,unsafe_allow_html=True)
     st.title("Notifiche")
@@ -3486,7 +3506,7 @@ def admin_notifications_page(user):
     read_rows=[r for r in rows if bool(r.get("is_read"))]
     if read_rows:
         st.markdown("### Gestione notifiche lette")
-        select_all=st.checkbox("Seleziona tutte le notifiche lette",key="notif_select_all_read")
+        select_all=st.checkbox("Seleziona tutte",key="notif_select_all_read")
         selected_ids=[]
         if select_all:
             selected_ids=[int(r["id"]) for r in read_rows]
@@ -3495,7 +3515,7 @@ def admin_notifications_page(user):
             for r in read_rows:
                 r_code=str(r.get("customer_code") or "").strip().upper(); r_info=CLIENTS.get(r_code,{})
                 r_client=r_info.get("name",r_code) if isinstance(r_info,dict) else str(r_info or r_code)
-                label=f"{r.get('title','Notifica')} · {r_client} · {r.get('created_at')}"
+                label=f"{r.get('title','Notifica')} · {r_client} · {format_portal_datetime_mobile(r.get('created_at'))}"
                 if st.checkbox(label,key=f"notif_bulk_select_{r['id']}"):
                     selected_ids.append(int(r["id"]))
         if st.button(f"Elimina selezionate ({len(selected_ids)})",disabled=not selected_ids,key="notif_bulk_delete",use_container_width=True):
@@ -3511,7 +3531,7 @@ def admin_notifications_page(user):
         client=info.get("name",code) if isinstance(info,dict) else str(info or code)
         prefix="🔔" if not r.get("is_read") else "✓"
         st.markdown(f"### {prefix} {r['title']}")
-        st.caption(f"{client} · {r.get('created_at')}")
+        st.caption(f"{client} · {format_portal_datetime_mobile(r.get('created_at'))}")
         if r.get("detail"): st.write(r["detail"])
         c1,c2=st.columns([1,1])
         if c1.button("Apri",key=f"notif_open_{r['id']}"):
