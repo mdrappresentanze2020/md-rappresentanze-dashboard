@@ -841,7 +841,7 @@ def product_turnover_page(user):
         if data.empty: raise ValueError("nessuna delle famiglie prodotto richieste è presente nel file")
     except Exception as exc:
         st.error(f"Errore nella lettura del file pubblicato: {exc}"); return
-    st.caption(f"Ultimo aggiornamento: {record['updated_at']} · File: {record['filename']}")
+    st.caption(f"Ultimo aggiornamento: {format_portal_datetime_mobile(record['updated_at'])} · File: {record['filename']}")
     k1,k2,k3=st.columns(3)
     k1.metric("Fatturato prodotti",euro(data["Fatturato"].sum()))
     k2.metric("Quantità totale",f"{data['Quantità'].sum():,.0f}".replace(",","."))
@@ -1019,6 +1019,14 @@ def dashboard(data, code, name):
           [data-testid="stMetric"]{padding:9px 11px!important;margin-bottom:3px!important;min-height:auto!important}
           [data-testid="stMetricLabel"] p{font-size:14px!important;line-height:1.15!important;margin-bottom:1px!important}
           [data-testid="stMetricValue"]{font-size:20px!important;line-height:1.12!important}
+          [data-testid="stPlotlyChart"]{max-width:100%!important;overflow:hidden!important}
+          [data-testid="stDataFrame"]{font-size:12px!important}
+          .family-grid-header{background:#eef8fc!important;color:#17212b!important}
+          .family-grid-header *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+          .family-grid-row{border-color:#d7e7ef!important}
+          .quarter-detail-title{font-size:18px!important;margin-top:8px!important}
+          [data-testid="stDownloadButton"] button{background:#ffffff!important;background-color:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important}
+          [data-testid="stDownloadButton"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
         }
         </style>
     """,unsafe_allow_html=True)
@@ -1247,7 +1255,7 @@ def dashboard(data, code, name):
                     file_name=document["filename"],
                     mime="application/pdf",
                     key=f"download_ddt_{code}_{selected_order}_{index}",
-                    type="primary"
+                    type="secondary"
                 )
                 st.caption("Documento disponibile da: Google Drive")
         elif ddt_error:
@@ -1360,7 +1368,7 @@ def admin_dashboard():
             data, found_code, found_name, updated_at = st.session_state["admin_preview"]
             st.divider()
             dashboard(data, found_code, found_name)
-            st.caption(f"Ultimo aggiornamento: {updated_at}")
+            st.caption(f"Ultimo aggiornamento: {format_portal_datetime_mobile(updated_at)}")
 
 
 
