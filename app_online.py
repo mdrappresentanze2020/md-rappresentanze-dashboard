@@ -470,6 +470,14 @@ div[class*="st-key-booking_delete_request_"] button:hover{background:#fff1f0!imp
 [data-testid="stAlert"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
 [data-testid="stExpander"],[data-testid="stExpander"] details,[data-testid="stExpander"] summary{background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important}
 [data-testid="stExpander"] summary *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+
+@media (max-width:600px){
+  .main .block-container{padding-top:1rem!important}
+  .brandline{padding:14px 16px!important;font-size:18px!important;line-height:1.35!important}
+  .titleband{font-size:26px!important;line-height:1.18!important;padding:16px 12px!important;margin-top:8px!important}
+}
+.mobile-client-head{display:none}
+@media (max-width:600px){.desktop-client-head{display:none!important}.mobile-client-head{display:inline!important}.mobile-client-head small{font-size:14px!important;font-weight:500!important}}
 </style>""", unsafe_allow_html=True)
 
 CATEGORIES = ["Applied", "Fancoil", "Home", "Split", "VRF"]
@@ -1001,7 +1009,7 @@ def dashboard(data, code, name):
     incidenza = da_spedire / complessivo if complessivo else 0
 
     st.markdown(
-        f'<div class="brandline"><b>MD Rappresentanze</b>&nbsp;&nbsp; Cliente: {code} - {name}</div>'
+        f'<div class="brandline"><b>MD Rappresentanze</b><span class="desktop-client-head">&nbsp;&nbsp; Cliente: {code} - {name}</span><span class="mobile-client-head"><br><b>{name}</b><br><small>{code}</small></span></div>'
         '<div class="titleband">FATTURATO - Spedito e Da Spedire</div>', unsafe_allow_html=True)
 
     c1,c2,c3,c4 = st.columns(4)
