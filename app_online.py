@@ -1008,6 +1008,20 @@ def dashboard(data, code, name):
     complessivo = float(total["Totale Complessivo"])
     incidenza = da_spedire / complessivo if complessivo else 0
 
+    st.markdown("""
+        <style>
+        @media(max-width:600px){
+          .main .block-container{padding-top:.25rem!important}
+          .brandline{padding:10px 12px!important;font-size:16px!important;line-height:1.25!important;border-radius:8px!important;margin-top:0!important;margin-bottom:6px!important}
+          .brandline .mobile-client-head small{font-size:13px!important}
+          .titleband{font-size:21px!important;line-height:1.12!important;padding:10px 8px!important;margin:6px 0 10px!important;border-radius:4px!important}
+          [data-testid="stHorizontalBlock"]{gap:.45rem!important}
+          [data-testid="stMetric"]{padding:9px 11px!important;margin-bottom:3px!important;min-height:auto!important}
+          [data-testid="stMetricLabel"] p{font-size:14px!important;line-height:1.15!important;margin-bottom:1px!important}
+          [data-testid="stMetricValue"]{font-size:20px!important;line-height:1.12!important}
+        }
+        </style>
+    """,unsafe_allow_html=True)
     st.markdown(
         f'<div class="brandline"><b>MD Rappresentanze</b><span class="desktop-client-head">&nbsp;&nbsp; Cliente: {code} - {name}</span><span class="mobile-client-head"><br><b>{name}</b><br><small>{code}</small></span></div>'
         '<div class="titleband">FATTURATO - Spedito e Da Spedire</div>', unsafe_allow_html=True)
