@@ -3572,6 +3572,20 @@ def send_order_page(user):
     if is_admin:
         admin_orders_control_page()
         return
+    st.markdown('''
+    <style>
+    div[data-testid="stFormSubmitButton"] button[kind="primary"]{background:#ffffff!important;background-color:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important;font-weight:700!important}
+    div[data-testid="stFormSubmitButton"] button[kind="primary"] *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[data-testid="stFormSubmitButton"] button[kind="primary"]:hover{background:#eef8fc!important;background-color:#eef8fc!important;border-color:#066b93!important}
+    .order-mobile-card{background:#fff;border:1px solid #d7dde3;border-radius:11px;padding:12px 13px;margin:9px 0;color:#17212b;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+    .order-mobile-card .order-ref{font-size:1.04rem;font-weight:800;color:#087dac;margin-bottom:6px}
+    .order-mobile-card .order-row{display:flex;justify-content:space-between;gap:12px;padding:3px 0;border-bottom:1px solid #eef1f4}
+    .order-mobile-card .order-row:last-child{border-bottom:0}
+    .order-mobile-card .order-label{color:#66717d;font-size:.88rem}
+    .order-mobile-card .order-value{text-align:right;font-weight:600;overflow-wrap:anywhere}
+    @media(max-width:600px){.main .block-container{padding-bottom:125px!important}.order-mobile-card{padding:11px 12px}}
+    </style>
+    ''',unsafe_allow_html=True)
     st.title('Invia Ordine')
     st.caption('Carica l’ordine cliente in PDF. Il documento resta associato al tuo account.')
     order_notice=st.session_state.get('order_notification_notice')
@@ -3605,8 +3619,15 @@ def send_order_page(user):
     orders=load_customer_pdf_orders(code)
     if orders:
         st.subheader('Storico ordini inviati')
-        st.dataframe(light_table(pd.DataFrame([{'Data arrivo':r['created_at'],'Catalogo':r.get('catalog','HOME / SPLIT'),'Riferimento':r['reference'],'File':r['filename'],'Stato':'🟢 LAVORATO' if str(r.get('status') or '').lower()=='lavorato' else '🔴 DA LAVORARE','Data lavorazione':r.get('processed_at') or '-'} for r in orders])),use_container_width=True,hide_index=True)
-        choices={f"{r['reference'] or r['filename']} · {r['created_at']}":r for r in orders}
+        for r in orders:
+            order_ref=html.escape(str(r.get('reference') or r.get('filename') or 'Ordine'))
+            order_date=html.escape(format_portal_datetime_mobile(r.get('created_at')))
+            order_catalog=html.escape(str(r.get('catalog') or 'HOME / SPLIT'))
+            order_file=html.escape(str(r.get('filename') or '-'))
+            order_status='LAVORATO' if str(r.get('status') or '').lower()=='lavorato' else 'DA LAVORARE'
+            processed_date=html.escape(format_portal_datetime_mobile(r.get('processed_at'))) if r.get('processed_at') else '-'
+            st.markdown(f'''<div class="order-mobile-card"><div class="order-ref">{order_ref}</div><div class="order-row"><span class="order-label">Data arrivo</span><span class="order-value">{order_date}</span></div><div class="order-row"><span class="order-label">Catalogo</span><span class="order-value">{order_catalog}</span></div><div class="order-row"><span class="order-label">File</span><span class="order-value">{order_file}</span></div><div class="order-row"><span class="order-label">Stato</span><span class="order-value">{order_status}</span></div><div class="order-row"><span class="order-label">Data lavorazione</span><span class="order-value">{processed_date}</span></div></div>''',unsafe_allow_html=True)
+        choices={f"{r['reference'] or r['filename']} · {format_portal_datetime_mobile(r.get('created_at'))}":r for r in orders}
         selected_order=choices[st.selectbox('Seleziona ordine da cancellare',list(choices.keys()),key='client_delete_order_select')]
         confirm_client=st.checkbox('Confermo di voler cancellare definitivamente questo ordine',key=f"client_delete_confirm_{selected_order['id']}")
         if st.button('Cancella ordine',type='secondary',use_container_width=True,disabled=not confirm_client,key=f"client_delete_{selected_order['id']}"):
