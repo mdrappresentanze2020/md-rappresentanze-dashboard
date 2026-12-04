@@ -4216,6 +4216,16 @@ def booking_requests_page(user):
                     st.rerun()
 
 def availability_page(user):
+    st.markdown('''<style>
+    @media(max-width:600px){
+      .main .block-container{padding-top:.7rem!important;padding-left:12px!important;padding-right:12px!important}
+      h1{font-size:34px!important;line-height:1.08!important;margin-top:0!important;margin-bottom:4px!important}
+      div[data-baseweb="tab-list"]{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:4px!important;overflow:visible!important}
+      button[data-baseweb="tab"]{min-width:0!important;width:100%!important;padding:7px 4px!important;font-size:13px!important;line-height:1.15!important;white-space:normal!important;text-align:center!important}
+      button[data-baseweb="tab"] p{font-size:13px!important;line-height:1.15!important;white-space:normal!important}
+      div[data-baseweb="tab-highlight"]{display:none!important}
+    }
+    </style>''',unsafe_allow_html=True)
     st.title('Verifica disponibilità')
     is_admin=user.get('role')=='admin'
     if is_admin:
@@ -4225,7 +4235,11 @@ def availability_page(user):
         st.caption('Le disponibilità vengono aggiornate dal sincronizzatore locale Clivet; le descrizioni sono verificate sui listini HOME e VRF.')
     records,updated_at=load_availability_data()
     if not records:st.info('Disponibilità non ancora aggiornate.');return
-    st.caption(f'Dati aggiornati: {updated_at}')
+    try:
+        updated_label=pd.to_datetime(updated_at).strftime('%d/%m/%Y alle %H:%M')
+    except Exception:
+        updated_label=str(updated_at).split('.')[0]
+    st.caption(f'Dati aggiornati: {updated_label}')
     customer_code=booking_customer_code(user)
     cart_key=f'availability_booking_cart_{customer_code}'
     notes_key=f'booking_cart_notes_{customer_code}'
@@ -4238,7 +4252,7 @@ def availability_page(user):
         saved_cart,saved_notes=load_booking_draft(customer_code)
         st.session_state[cart_key]=saved_cart
         st.session_state[notes_key]=saved_notes
-    tab_search,tab_cart,tab_requests=st.tabs(['Cerca prodotto',f"Carrello prenotazioni ({len(st.session_state[cart_key])})",'Richieste attive 72 ore'])
+    tab_search,tab_cart,tab_requests=st.tabs(['Cerca',f"Carrello ({len(st.session_state[cart_key])})",'Richieste 72h'])
     with tab_search:
         search=st.text_input('Codice prodotto o modello',placeholder='Esempio: 87512510 oppure TC3-7')
         if not search.strip():
