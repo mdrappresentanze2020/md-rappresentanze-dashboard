@@ -4086,6 +4086,9 @@ def quote_requests_page(user):
     code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
     st.title("Richiesta di offerta")
     st.caption("Cliente e Admin cliente possono inviare una richiesta con allegato e note. MD risponde sulla stessa richiesta caricando l'offerta.")
+    quote_notice=st.session_state.pop('quote_offer_notice',None)
+    if quote_notice:
+        st.success(quote_notice)
     if not is_admin:
         with st.form("quote_request_form",clear_on_submit=True):
             subject=st.text_input("Oggetto",value="Richiesta offerta")
@@ -4112,8 +4115,10 @@ def quote_requests_page(user):
         title=f"{customer} · Richiesta #{r['id']} · {r.get('subject') or 'Richiesta offerta'}" if is_admin else f"Richiesta #{r['id']} · {r.get('subject') or 'Richiesta offerta'}"
         with st.expander(title,expanded=False):
             st.markdown(f"**Stato:** {status}")
-            st.caption(f"Inviata: {r.get('created_at')}")
-            if r.get("notes"): st.info(str(r["notes"]))
+            st.caption(f"Inviata: {format_portal_datetime_mobile(r.get('created_at'))}")
+            if r.get("notes"):
+                request_note_html=html.escape(str(r["notes"]))
+                st.markdown(f"<div style='background:#eef8fc;border:1px solid #9fd4ea;border-radius:10px;padding:11px 12px;color:#17212b;margin:10px 0;line-height:1.4'>{request_note_html}</div>",unsafe_allow_html=True)
             if r.get("request_file_content") and r.get("request_file_name"):
                 st.download_button("Scarica allegato richiesta",data=bytes(r["request_file_content"]),file_name=str(r["request_file_name"]),key=f"quote_req_download_{r['id']}")
             if is_admin:
@@ -4127,7 +4132,8 @@ def quote_requests_page(user):
                             session.execute(text("""UPDATE customer_quote_requests SET status='Offerta disponibile',response_notes=:n,offer_file_name=:fn,offer_file_content=:fc,responded_at=CURRENT_TIMESTAMP WHERE id=:id"""),{"n":response_notes.strip(),"fn":offer.name,"fc":offer.getvalue(),"id":r["id"]}); session.commit()
                         create_portal_notification("offerta_disponibile",r_code,"Offerta disponibile",f"Risposta alla richiesta #{r['id']}","Richiesta di offerta",f"offerta_disponibile:{r['id']}")
                         send_client_portal_alert(r_code,"La tua offerta è disponibile nel portale")
-                        st.success("Offerta caricata e cliente avvisato."); st.rerun()
+                        st.session_state['quote_offer_notice']='Offerta inviata correttamente al cliente. Il cliente è stato avvisato.'
+                        st.rerun()
             else:
                 if r.get("response_notes"): st.info(f"Risposta MD: {r['response_notes']}")
                 if r.get("offer_file_content") and r.get("offer_file_name"):
