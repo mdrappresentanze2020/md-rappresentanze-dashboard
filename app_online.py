@@ -3358,7 +3358,14 @@ def customer_chat_panel(user):
     is_admin=user.get("role")=="admin"
     own_code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
     st.markdown("---")
-    st.subheader("Chat clienti")
+    st.markdown("""<style>
+    div[class*="st-key-chat_send_form_"]{margin-top:8px!important}
+    @media(max-width:600px){
+      div[class*="st-key-chat_send_form_"]{margin-top:4px!important;padding-top:4px!important}
+      div[class*="st-key-chat_send_form_"] textarea{min-height:92px!important;height:92px!important;background:#ffffff!important;color:#17212b!important}
+      div[class*="st-key-chat_send_form_"] button{width:100%!important;min-height:44px!important}
+    }
+    </style>""",unsafe_allow_html=True)
     st.caption("Comunicazioni rapide bidirezionali tra cliente e MD Rappresentanze.")
     if is_admin:
         with db_connection().session as session:
@@ -3389,7 +3396,7 @@ def customer_chat_panel(user):
             <div style="color:#17212b;white-space:pre-wrap">{html.escape(str(msg.get('message') or ''))}</div>
             <div style="font-size:12px;color:#667085;margin-top:5px">{html.escape(str(msg.get('created_at') or ''))}</div></div>""",unsafe_allow_html=True)
     else:
-        st.info("La conversazione non contiene ancora messaggi.")
+        st.markdown("""<div style="background:#eef8fc;border:1px solid #b9dff2;border-radius:10px;padding:12px 14px;color:#17212b;margin:6px 0 10px">La conversazione non contiene ancora messaggi.</div>""",unsafe_allow_html=True)
     with st.form(f"chat_send_form_{chat_code}",clear_on_submit=True):
         message=st.text_area("Scrivi un messaggio",key=f"chat_message_{chat_code}",height=90)
         send=st.form_submit_button("Invia messaggio",type="primary",use_container_width=True)
