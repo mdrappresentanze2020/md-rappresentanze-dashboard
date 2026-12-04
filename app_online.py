@@ -3384,7 +3384,12 @@ def customer_chat_panel(user):
         else:
             session.execute(text("UPDATE customer_chat_messages SET is_read_by_customer=TRUE WHERE customer_code=:c AND sender_role='admin'"),{"c":chat_code})
         session.commit()
+    # Composer subito sotto l'intestazione: su smartphone resta sempre in alto.
+    with st.form(f"chat_send_form_{chat_code}",clear_on_submit=True):
+        message=st.text_area("Scrivi un messaggio",key=f"chat_message_{chat_code}",height=90)
+        send=st.form_submit_button("Invia messaggio",type="primary",use_container_width=True)
     if messages:
+        st.caption("Conversazione")
         for msg in messages:
             from_admin=str(msg.get("sender_role") or "")=="admin"
             who="MD Rappresentanze" if from_admin else CLIENTS.get(chat_code,{}).get("name",chat_code)
@@ -3395,10 +3400,7 @@ def customer_chat_panel(user):
             <div style="color:#17212b;white-space:pre-wrap">{html.escape(str(msg.get('message') or ''))}</div>
             <div style="font-size:12px;color:#667085;margin-top:5px">{html.escape(str(msg.get('created_at') or ''))}</div></div>""",unsafe_allow_html=True)
     else:
-        st.markdown("""<div style="background:#eef8fc;border:1px solid #b9dff2;border-radius:10px;padding:12px 14px;color:#17212b;margin:4px 0 4px">La conversazione non contiene ancora messaggi.</div>""",unsafe_allow_html=True)
-    with st.form(f"chat_send_form_{chat_code}",clear_on_submit=True):
-        message=st.text_area("Scrivi un messaggio",key=f"chat_message_{chat_code}",height=90)
-        send=st.form_submit_button("Invia messaggio",type="primary",use_container_width=True)
+        st.markdown("""<div style="background:#eef8fc;border:1px solid #b9dff2;border-radius:10px;padding:10px 12px;color:#17212b;margin:6px 0">La conversazione non contiene ancora messaggi.</div>""",unsafe_allow_html=True)
     if send:
         clean=message.strip()
         if not clean:
