@@ -4235,11 +4235,14 @@ def availability_page(user):
     .availability-past-warning{background:#fff7dc;border:1px solid #e4c66a;border-radius:10px;padding:12px 14px;color:#3d3212;margin:10px 0 12px;line-height:1.4}
     div[class*="st-key-cart_add_"] button{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;border-radius:9px!important;box-shadow:none!important;font-weight:700!important}
     div[class*="st-key-cart_add_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[class*="st-key-cart_delete_"] button{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;border-radius:9px!important;box-shadow:none!important;font-weight:700!important;min-height:42px!important}
+    div[class*="st-key-cart_delete_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
     @media(max-width:600px){
       .availability-mobile-table th,.availability-mobile-table td{font-size:15px!important;padding:10px 9px!important}
       .availability-past-warning{font-size:15px!important;padding:11px 12px!important}
       div[class*="st-key-cart_add_"]{margin-bottom:92px!important}
       div[class*="st-key-cart_add_"] button{min-height:44px!important;font-size:15px!important}
+      div[class*="st-key-booking_send_"]{margin-bottom:110px!important}
     }
     </style>''',unsafe_allow_html=True)
     st.title('Verifica disponibilità')
@@ -4268,7 +4271,8 @@ def availability_page(user):
         saved_cart,saved_notes=load_booking_draft(customer_code)
         st.session_state[cart_key]=saved_cart
         st.session_state[notes_key]=saved_notes
-    tab_search,tab_cart,tab_requests=st.tabs(['Cerca',f"Carrello ({len(st.session_state[cart_key])})",'Richieste 72h'])
+    cart_count=sum(int(item.get('quantita',0) or 0) for item in st.session_state[cart_key].values())
+    tab_search,tab_cart,tab_requests=st.tabs(['Cerca',f"Carrello ({cart_count})",'Richieste 72h'])
     cart_notice=st.session_state.pop('availability_cart_notice',None)
     if cart_notice:
         st.success(cart_notice)
@@ -4329,8 +4333,10 @@ def availability_page(user):
                         existing=st.session_state[cart_key].get(code,{})
                         new_qty=min(booking_qty,int(existing.get('quantita',0))+int(qty))
                         note='Data disponibilità precedente a oggi: da verificare' if is_past else ('Disponibilità futura: da confermare' if booking_date!=today else '')
-                        st.session_state[cart_key][code]={'codice':code,'modello':model,'quantita':new_qty,'disponibile_oggi':booking_qty,'data':booking_date,'nota':note}
-                        save_booking_draft(customer_code,st.session_state[cart_key],st.session_state.get(notes_key,''))
+                        updated_cart=dict(st.session_state[cart_key])
+                        updated_cart[code]={'codice':code,'modello':model,'quantita':new_qty,'disponibile_oggi':booking_qty,'data':booking_date,'nota':note}
+                        st.session_state[cart_key]=updated_cart
+                        save_booking_draft(customer_code,updated_cart,st.session_state.get(notes_key,''))
                         # Mantiene la pagina Disponibilità e forza subito il ricalcolo del contatore Carrello.
                         st.session_state['sidebar_selected_page']='Disponibilità'
                         st.session_state['availability_cart_notice']='Prodotto aggiunto al carrello.'
