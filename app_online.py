@@ -1587,6 +1587,18 @@ def document_content_block(pdf_bytes,document_type):
 
 def document_archive_page(user,document_type):
     is_admin=user.get("role")=="admin";title="Conferme Ordine" if document_type=="conferma" else "DDT"
+    st.markdown(f"""
+    <style>
+    div[class*="st-key-archive_download_{document_type}_"] button{{background:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;border-radius:9px!important;box-shadow:none!important;font-weight:700!important}}
+    div[class*="st-key-archive_download_{document_type}_"] button *{{color:#087dac!important;-webkit-text-fill-color:#087dac!important}}
+    @media(max-width:600px){{
+      .main .block-container{{padding-top:.7rem!important;padding-bottom:130px!important}}
+      h1{{font-size:35px!important;line-height:1.08!important;margin-top:0!important;margin-bottom:4px!important}}
+      h3{{font-size:24px!important;padding:8px 10px!important;margin-top:10px!important;margin-bottom:8px!important}}
+      div[class*="st-key-archive_download_{document_type}_"]{{margin-top:8px!important;margin-bottom:4px!important}}
+    }}
+    </style>
+    """,unsafe_allow_html=True)
     st.title(title);st.caption("Documenti acquisiti automaticamente da Google Drive, ordinati dal più recente al meno recente.")
     if is_admin:
         labels={f"{info['name']} · {code}":code for code,info in CLIENTS.items()}
@@ -1624,8 +1636,9 @@ def document_archive_page(user,document_type):
         return
     pdf_b64=base64.b64encode(pdf_bytes).decode("ascii")
     st.download_button("Scarica PDF",data=pdf_bytes,file_name=row["filename"],mime="application/pdf",type="primary",use_container_width=True,key=f"archive_download_{document_type}_{code}_{selected_label}")
-    st.caption(f"Origine: {row.get('source','Google Drive')}")
+    st.markdown(f"<div style='color:#6b7280;font-size:.92rem;margin:5px 0 8px'>Origine: {html.escape(str(row.get('source','Google Drive')))}</div>",unsafe_allow_html=True)
     pdf_image_preview(pdf_bytes,document_type)
+    st.markdown("<div style='height:100px'></div>",unsafe_allow_html=True)
 
 def order_pdfs_page():
     st.title("Gestione PDF conferme Clivet")
