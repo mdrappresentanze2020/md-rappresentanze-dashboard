@@ -1025,10 +1025,31 @@ def dashboard(data, code, name):
           .family-grid-header *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
           .family-grid-row{border-color:#d7e7ef!important}
           .quarter-detail-title{font-size:18px!important;margin-top:8px!important}
-          [data-testid="stDownloadButton"] button{background:#ffffff!important;background-color:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #087dac!important;box-shadow:none!important}
+          [data-testid="stDownloadButton"] button{background:#ffffff!important;background-color:#ffffff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #8ccfe6!important;box-shadow:none!important}
           [data-testid="stDownloadButton"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+          .mobile-table-wrap{width:100%!important;max-width:100%!important;overflow-x:auto!important;-webkit-overflow-scrolling:touch!important;border:1px solid #d7e7ef!important;border-radius:10px!important;background:#fff!important}
+          .mobile-table{width:100%!important;min-width:620px!important;border-collapse:collapse!important;font-size:12px!important}
+          .mobile-table th,.mobile-table td{padding:9px 10px!important;border-right:1px solid #e2e8ec!important;border-bottom:1px solid #e2e8ec!important;white-space:nowrap!important;text-align:left!important}
+          .mobile-table th{background:#f8fbfc!important;color:#52606b!important;font-weight:600!important}
+          .mobile-table tr:last-child td{border-bottom:0!important}
+          .mobile-table th:last-child,.mobile-table td:last-child{border-right:0!important}
         }
         </style>
+    """,unsafe_allow_html=True)
+    st.markdown("""
+      <style>
+      div[class*="st-key-download_pdf_"] button,
+      div[class*="st-key-download_ddt_"] button{
+        background:#ffffff!important;background-color:#ffffff!important;
+        color:#087dac!important;-webkit-text-fill-color:#087dac!important;
+        border:1px solid #8ccfe6!important;border-radius:9px!important;
+        box-shadow:none!important;font-weight:600!important;
+      }
+      div[class*="st-key-download_pdf_"] button *,
+      div[class*="st-key-download_ddt_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+      div[class*="st-key-download_pdf_"] button:hover,
+      div[class*="st-key-download_ddt_"] button:hover{background:#eef8fc!important;border-color:#59b9d8!important}
+      </style>
     """,unsafe_allow_html=True)
     st.markdown(
         f'<div class="brandline"><b>MD Rappresentanze</b><span class="desktop-client-head">&nbsp;&nbsp; Cliente: {code} - {name}</span><span class="mobile-client-head"><br><b>{name}</b><br><small>{code}</small></span></div>'
@@ -1278,7 +1299,8 @@ def dashboard(data, code, name):
             range_display = range_summary.copy()
             for col in ["Spedito","Da Spedire","Totale"]:
                 range_display[col] = range_display[col].map(euro)
-            st.dataframe(light_table(range_display), use_container_width=True, hide_index=True)
+            range_html = range_display.to_html(index=False, border=0, classes="mobile-table")
+            st.markdown(f'<div class="mobile-table-wrap">{range_html}</div>', unsafe_allow_html=True)
 
         st.markdown('<div class="quarter-detail-title">Dettaglio trimestrale della conferma</div>',unsafe_allow_html=True)
         quarter_table = pd.DataFrame({
@@ -1291,7 +1313,8 @@ def dashboard(data, code, name):
         })
         for col in ["Q1","Q2","Q3","Q4","Totale"]:
             quarter_table[col] = quarter_table[col].map(euro)
-        st.dataframe(light_table(quarter_table), use_container_width=True, hide_index=True)
+        quarter_html = quarter_table.to_html(index=False, border=0, classes="mobile-table")
+        st.markdown(f'<div class="mobile-table-wrap">{quarter_html}</div>', unsafe_allow_html=True)
 
 def admin_dashboard():
     st.title("Cruscotto generale MD Rappresentanze")
