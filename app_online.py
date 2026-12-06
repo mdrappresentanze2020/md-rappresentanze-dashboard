@@ -785,7 +785,24 @@ def filter_product_families(data):
     return out[mask].copy().reset_index(drop=True)
 
 def product_turnover_page(user):
-    st.title("Fatturato Prodotti (quantità)")
+    st.markdown("""
+    <style>
+    /* Fatturato prodotti: stile chiaro e compatto, soprattutto su smartphone */
+    .product-turnover-title{font-size:28px;line-height:1.15;font-weight:700;color:#17212b;background:#fff;border:1px solid #b9ddeb;border-left:4px solid #67bfdc;border-radius:10px;padding:12px 14px;margin:0 0 8px 0}
+    .product-turnover-section{font-size:22px;line-height:1.2;font-weight:700;color:#17212b;background:#fff;border:1px solid #d7e7ef;border-left:4px solid #67bfdc;border-radius:9px;padding:9px 12px;margin:16px 0 9px}
+    @media(max-width:600px){
+      .main .block-container{padding-top:.25rem!important}
+      .product-turnover-title{font-size:21px!important;line-height:1.15!important;padding:9px 11px!important;margin:2px 0 6px!important}
+      .product-turnover-section{font-size:18px!important;line-height:1.18!important;padding:8px 10px!important;margin:12px 0 7px!important}
+      [data-testid="stMetric"]{padding:8px 10px!important;min-height:auto!important;margin-bottom:4px!important;border-color:#d7e7ef!important}
+      [data-testid="stMetricLabel"] p{font-size:14px!important;line-height:1.15!important;margin-bottom:1px!important}
+      [data-testid="stMetricValue"]{font-size:20px!important;line-height:1.12!important}
+      [data-testid="stCaptionContainer"]{font-size:12px!important;line-height:1.25!important}
+      [data-testid="stDataFrame"]{max-width:100%!important;font-size:12px!important}
+    }
+    </style>
+    """,unsafe_allow_html=True)
+    st.markdown('<div class="product-turnover-title">Fatturato Prodotti (quantità)</div>',unsafe_allow_html=True)
     is_admin=user.get("role")=="admin"
     if is_admin:
         labels={f"{info['name']} · {code}":code for code,info in CLIENTS.items()}
@@ -852,9 +869,9 @@ def product_turnover_page(user):
     fam=filtered.groupby(["Catalogo","Famiglia Prodotto"],as_index=False).agg(Fatturato=("Fatturato","sum"),Quantità=("Quantità","sum"))
     fam=fam.sort_values("Fatturato",ascending=False)
     fam_display=fam.copy(); fam_display["Fatturato"]=fam_display["Fatturato"].map(euro); fam_display["Quantità"]=fam_display["Quantità"].map(lambda x:f"{x:,.0f}".replace(",","."))
-    st.subheader("Riepilogo per famiglia prodotto")
+    st.markdown('<div class="product-turnover-section">Riepilogo per famiglia prodotto</div>',unsafe_allow_html=True)
     st.dataframe(light_table(fam_display),use_container_width=True,hide_index=True)
-    st.subheader("Dettaglio prodotti")
+    st.markdown('<div class="product-turnover-section">Dettaglio prodotti</div>',unsafe_allow_html=True)
     family_options=sorted(filtered["Famiglia Prodotto"].dropna().unique().tolist())
     selected_family=st.selectbox("Famiglia Prodotto",["Tutte"]+family_options,key=f"pt_family_{code}")
     detail=filtered if selected_family=="Tutte" else filtered[filtered["Famiglia Prodotto"]==selected_family]
