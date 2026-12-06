@@ -799,6 +799,17 @@ def product_turnover_page(user):
       [data-testid="stMetricValue"]{font-size:20px!important;line-height:1.12!important}
       [data-testid="stCaptionContainer"]{font-size:12px!important;line-height:1.25!important}
       [data-testid="stDataFrame"]{max-width:100%!important;font-size:12px!important}
+      .pt-table-wrap{width:100%!important;max-width:100%!important;overflow:hidden!important;border:1px solid #d7e7ef!important;border-radius:9px!important;background:#fff!important}
+      .pt-table{width:100%!important;table-layout:fixed!important;border-collapse:collapse!important;font-size:11px!important}
+      .pt-table th,.pt-table td{padding:7px 6px!important;border-right:1px solid #e4eaee!important;border-bottom:1px solid #e4eaee!important;vertical-align:middle!important;overflow-wrap:anywhere!important;word-break:normal!important}
+      .pt-table th{background:#f8fbfc!important;color:#52606b!important;font-weight:600!important}
+      .pt-table tr:last-child td{border-bottom:0!important}
+      .pt-table th:last-child,.pt-table td:last-child{border-right:0!important}
+      .pt-family th:nth-child(1),.pt-family td:nth-child(1){width:56%!important}
+      .pt-family th:nth-child(2),.pt-family td:nth-child(2){width:29%!important;text-align:right!important}
+      .pt-family th:nth-child(3),.pt-family td:nth-child(3){width:15%!important;text-align:right!important}
+      .pt-detail{font-size:10px!important}
+      .pt-detail th,.pt-detail td{padding:6px 4px!important}
     }
     </style>
     """,unsafe_allow_html=True)
@@ -870,7 +881,8 @@ def product_turnover_page(user):
     fam=fam.sort_values("Fatturato",ascending=False)
     fam_display=fam.copy(); fam_display["Fatturato"]=fam_display["Fatturato"].map(euro); fam_display["Quantità"]=fam_display["Quantità"].map(lambda x:f"{x:,.0f}".replace(",","."))
     st.markdown('<div class="product-turnover-section">Riepilogo per famiglia prodotto</div>',unsafe_allow_html=True)
-    st.dataframe(light_table(fam_display),use_container_width=True,hide_index=True)
+    fam_html=fam_display.to_html(index=False,border=0,classes="pt-table pt-family")
+    st.markdown(f'<div class="pt-table-wrap">{fam_html}</div>',unsafe_allow_html=True)
     st.markdown('<div class="product-turnover-section">Dettaglio prodotti</div>',unsafe_allow_html=True)
     family_options=sorted(filtered["Famiglia Prodotto"].dropna().unique().tolist())
     selected_family=st.selectbox("Famiglia Prodotto",["Tutte"]+family_options,key=f"pt_family_{code}")
@@ -878,7 +890,8 @@ def product_turnover_page(user):
     detail=detail.groupby(["Catalogo","Famiglia Prodotto","Serie","Grandezza"],as_index=False).agg(Fatturato=("Fatturato","sum"),Quantità=("Quantità","sum"))
     detail=detail.sort_values(["Famiglia Prodotto","Serie","Grandezza"])
     detail_display=detail.copy(); detail_display["Fatturato"]=detail_display["Fatturato"].map(euro); detail_display["Quantità"]=detail_display["Quantità"].map(lambda x:f"{x:,.0f}".replace(",","."))
-    st.dataframe(light_table(detail_display),use_container_width=True,hide_index=True)
+    detail_html=detail_display.to_html(index=False,border=0,classes="pt-table pt-detail")
+    st.markdown(f'<div class="pt-table-wrap">{detail_html}</div>',unsafe_allow_html=True)
 
 def ensure_addendum_table():
     def operation(connection):
