@@ -784,6 +784,41 @@ def filter_product_families(data):
     for pat in exact_patterns: mask=mask|text.str.contains(pat,regex=True,na=False)
     return out[mask].copy().reset_index(drop=True)
 
+def build_product_turnover_table_pdf(df, title, customer_name, catalog_filter="Tutti", family_filter="Tutte"):
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.units import mm
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    except Exception:
+        return None
+    buf=io.BytesIO()
+    doc=SimpleDocTemplate(buf,pagesize=landscape(A4),rightMargin=10*mm,leftMargin=10*mm,topMargin=10*mm,bottomMargin=10*mm)
+    styles=getSampleStyleSheet()
+    title_style=ParagraphStyle('PTTitle',parent=styles['Heading1'],fontSize=15,leading=18,textColor=colors.HexColor('#087dac'),spaceAfter=5)
+    meta_style=ParagraphStyle('PTMeta',parent=styles['Normal'],fontSize=8.5,leading=11,textColor=colors.HexColor('#52606b'))
+    story=[Paragraph(title,title_style),Paragraph(f"Cliente: {customer_name}",meta_style),Paragraph(f"Catalogo: {catalog_filter} &nbsp;&nbsp; Famiglia prodotto: {family_filter}",meta_style),Spacer(1,4*mm)]
+    rows=[list(df.columns)]+[[str(v) for v in row] for row in df.itertuples(index=False,name=None)]
+    if not rows or len(rows)==1:
+        rows.append(['Nessun dato']+['']*(max(1,len(df.columns))-1))
+    usable=277*mm
+    count=max(1,len(df.columns))
+    widths=[usable/count]*count
+    if count==3:
+        widths=[140*mm,82*mm,55*mm]
+    elif count==5:
+        widths=[45*mm,80*mm,55*mm,45*mm,52*mm]
+    tab=Table(rows,repeatRows=1,colWidths=widths)
+    tab.setStyle(TableStyle([
+        ('BACKGROUND',(0,0),(-1,0),colors.HexColor('#eef8fc')),('TEXTCOLOR',(0,0),(-1,0),colors.HexColor('#17212b')),
+        ('FONTNAME',(0,0),(-1,0),'Helvetica-Bold'),('FONTSIZE',(0,0),(-1,-1),8),
+        ('GRID',(0,0),(-1,-1),0.35,colors.HexColor('#d7e7ef')),('VALIGN',(0,0),(-1,-1),'MIDDLE'),
+        ('LEFTPADDING',(0,0),(-1,-1),4),('RIGHTPADDING',(0,0),(-1,-1),4),('TOPPADDING',(0,0),(-1,-1),4),('BOTTOMPADDING',(0,0),(-1,-1),4),
+    ]))
+    doc.build(story+[tab])
+    return buf.getvalue()
+
 def product_turnover_page(user):
     st.markdown("""
     <style>
@@ -814,6 +849,11 @@ def product_turnover_page(user):
     }
     </style>
     """,unsafe_allow_html=True)
+    st.markdown('''<style>
+    div[class*="st-key-pt_print_"] button{background:#fff!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #8ccfe6!important;border-radius:9px!important;box-shadow:none!important;font-weight:600!important}
+    div[class*="st-key-pt_print_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[class*="st-key-pt_print_"] button:hover{background:#eef8fc!important;border-color:#59b9d8!important}
+    </style>''',unsafe_allow_html=True)
     st.markdown('<div class="product-turnover-title">Fatturato Prodotti (quantità)</div>',unsafe_allow_html=True)
     is_admin=user.get("role")=="admin"
     if is_admin:
@@ -884,6 +924,9 @@ def product_turnover_page(user):
     st.markdown('<div class="product-turnover-section">Riepilogo per famiglia prodotto</div>',unsafe_allow_html=True)
     fam_html=fam_display.to_html(index=False,border=0,classes="pt-table pt-family")
     st.markdown(f'<div class="pt-table-wrap">{fam_html}</div>',unsafe_allow_html=True)
+    fam_pdf=build_product_turnover_table_pdf(fam_display,"Riepilogo per famiglia prodotto",CLIENTS[code]["name"],selected_catalog,"Tutte")
+    if fam_pdf:
+        st.download_button("Stampa riepilogo famiglia",data=fam_pdf,file_name=f"Riepilogo_famiglia_{code}.pdf",mime="application/pdf",key=f"pt_print_family_{code}",use_container_width=True)
     st.markdown('<div class="product-turnover-section">Dettaglio prodotti</div>',unsafe_allow_html=True)
     family_options=sorted(filtered["Famiglia Prodotto"].dropna().unique().tolist())
     selected_family=st.selectbox("Famiglia Prodotto",["Tutte"]+family_options,key=f"pt_family_{code}")
@@ -893,6 +936,9 @@ def product_turnover_page(user):
     detail_display=detail.copy(); detail_display["Fatturato"]=detail_display["Fatturato"].map(euro); detail_display["Quantità"]=detail_display["Quantità"].map(lambda x:f"{x:,.0f}".replace(",","."))
     detail_html=detail_display.to_html(index=False,border=0,classes="pt-table pt-detail")
     st.markdown(f'<div class="pt-table-wrap">{detail_html}</div>',unsafe_allow_html=True)
+    detail_pdf=build_product_turnover_table_pdf(detail_display,"Dettaglio prodotti",CLIENTS[code]["name"],selected_catalog,selected_family)
+    if detail_pdf:
+        st.download_button("Stampa dettaglio prodotti",data=detail_pdf,file_name=f"Dettaglio_prodotti_{code}.pdf",mime="application/pdf",key=f"pt_print_detail_{code}",use_container_width=True)
 
 def ensure_addendum_table():
     def operation(connection):
