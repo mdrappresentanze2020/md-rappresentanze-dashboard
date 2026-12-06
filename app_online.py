@@ -2612,6 +2612,15 @@ def benefits_summary_page(user):
     st.markdown("""
     <style>
     .print-summary-only{display:none;}
+    .benefits-title{font-size:28px;line-height:1.15;font-weight:700;color:#17212b;background:#fff;border:1px solid #b9ddeb;border-left:4px solid #67bfdc;border-radius:10px;padding:12px 14px;margin:0 0 8px 0}
+    .benefits-section{font-size:22px;line-height:1.2;font-weight:700;color:#17212b;background:#fff;border:1px solid #d7e7ef;border-left:4px solid #67bfdc;border-radius:9px;padding:9px 12px;margin:16px 0 9px}
+    @media(max-width:600px){
+      .main .block-container{padding-top:.25rem!important}
+      .benefits-title{font-size:21px!important;line-height:1.15!important;padding:9px 11px!important;margin:2px 0 6px!important}
+      .benefits-section{font-size:18px!important;line-height:1.18!important;padding:8px 10px!important;margin:12px 0 7px!important}
+      [data-testid="stDataFrame"]{max-width:100%!important;font-size:11px!important}
+      [data-testid="stSelectbox"] label,[data-testid="stNumberInput"] label{font-size:14px!important;line-height:1.2!important}
+    }
     @media print{
       [data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"],[data-testid="stHeader"],[data-testid="stToolbar"],footer{display:none!important;}
       [data-testid="stMainBlockContainer"] > div > div > div > div:not(:has(.print-summary-only)){display:none!important;}
@@ -2628,7 +2637,7 @@ def benefits_summary_page(user):
     }
     </style>
     """,unsafe_allow_html=True)
-    st.title("Riepilogo vantaggi e simulazione premi")
+    st.markdown('<div class="benefits-title">Riepilogo vantaggi e simulazione premi</div>',unsafe_allow_html=True)
     is_admin=user.get("role")=="admin"
     if is_admin:
         labels={f"{info['name']} · {code}":code for code,info in CLIENTS.items()}
@@ -2701,7 +2710,7 @@ def benefits_summary_page(user):
             rows.append({"Accordo":"NATIVE 2","Famiglia":"NATIVE 2","Prodotto":size,"Quantità":qty,"Listino":euro(base),"Extra sconto":f"{native_extra:.2f}%".replace(".",","),"Sconto quantità":"-","Beneficio omaggio / pz":euro(0),"Netto effettivo / pz":euro(net),"Totale netto":euro(qty*net)})
             total_products+=qty*net
 
-    st.subheader("Scenario premi al raggiungimento dei target")
+    st.markdown('<div class="benefits-section">Scenario premi al raggiungimento dei target</div>',unsafe_allow_html=True)
     sc1,sc2,sc3=st.columns(3)
     annual_scenario=sc1.selectbox("Scenario premio annuale HOME + SPLIT",["80% → 1%","90% → 2%","100% → 4%","110% → 5%","120% → 6%"],index=2)
     annual_rate={"80% → 1%":0.01,"90% → 2%":0.02,"100% → 4%":0.04,"110% → 5%":0.05,"120% → 6%":0.06}[annual_scenario]
@@ -2726,7 +2735,7 @@ def benefits_summary_page(user):
     aqua_q1_active=float(aqua_vals.get("q1",0) or 0)>0
     aqua_q2_active=float(aqua_vals.get("q2",0) or 0)>0
 
-    st.subheader("Quanto paghi ogni prodotto dopo tutti i premi")
+    st.markdown('<div class="benefits-section">Quanto paghi ogni prodotto dopo tutti i premi</div>',unsafe_allow_html=True)
     summary_df=pd.DataFrame(rows) if rows else pd.DataFrame()
     family_defs=[
         # EDGE F ed EDGE EVO 2.0 NON beneficiano del Super Pre 10%/5%.
