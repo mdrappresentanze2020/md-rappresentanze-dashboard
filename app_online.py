@@ -1237,7 +1237,7 @@ def dashboard(data, code, name):
                 file_name=pdf_record["filename"],
                 mime="application/pdf",
                 key=f"download_pdf_{code}_{selected_order}",
-                type="primary"
+                type="secondary"
             )
             st.caption(f"Documento disponibile da: {pdf_record['source']}")
         elif pdf_error:
