@@ -799,17 +799,18 @@ def product_turnover_page(user):
       [data-testid="stMetricValue"]{font-size:20px!important;line-height:1.12!important}
       [data-testid="stCaptionContainer"]{font-size:12px!important;line-height:1.25!important}
       [data-testid="stDataFrame"]{max-width:100%!important;font-size:12px!important}
-      .pt-table-wrap{width:100%!important;max-width:100%!important;overflow:hidden!important;border:1px solid #d7e7ef!important;border-radius:9px!important;background:#fff!important}
-      .pt-table{width:100%!important;table-layout:fixed!important;border-collapse:collapse!important;font-size:11px!important}
-      .pt-table th,.pt-table td{padding:7px 6px!important;border-right:1px solid #e4eaee!important;border-bottom:1px solid #e4eaee!important;vertical-align:middle!important;overflow-wrap:anywhere!important;word-break:normal!important}
+      .pt-table-wrap{width:100%!important;max-width:100%!important;overflow-x:auto!important;-webkit-overflow-scrolling:touch!important;border:1px solid #d7e7ef!important;border-radius:9px!important;background:#fff!important}
+      .pt-table{width:100%!important;border-collapse:collapse!important;font-size:11px!important}
+      .pt-table th,.pt-table td{padding:7px 6px!important;border-right:1px solid #e4eaee!important;border-bottom:1px solid #e4eaee!important;vertical-align:middle!important}
       .pt-table th{background:#f8fbfc!important;color:#52606b!important;font-weight:600!important}
       .pt-table tr:last-child td{border-bottom:0!important}
       .pt-table th:last-child,.pt-table td:last-child{border-right:0!important}
-      .pt-family th:nth-child(1),.pt-family td:nth-child(1){width:56%!important}
-      .pt-family th:nth-child(2),.pt-family td:nth-child(2){width:29%!important;text-align:right!important}
-      .pt-family th:nth-child(3),.pt-family td:nth-child(3){width:15%!important;text-align:right!important}
-      .pt-detail{font-size:10px!important}
-      .pt-detail th,.pt-detail td{padding:6px 4px!important}
+      .pt-family{table-layout:auto!important;min-width:100%!important}
+      .pt-family th:nth-child(1),.pt-family td:nth-child(1){width:58%!important;white-space:normal!important}
+      .pt-family th:nth-child(2),.pt-family td:nth-child(2){width:27%!important;text-align:right!important;white-space:nowrap!important}
+      .pt-family th:nth-child(3),.pt-family td:nth-child(3){width:15%!important;text-align:right!important;white-space:nowrap!important}
+      .pt-detail{font-size:11px!important;table-layout:auto!important;min-width:680px!important}
+      .pt-detail th,.pt-detail td{padding:7px 8px!important;white-space:nowrap!important}
     }
     </style>
     """,unsafe_allow_html=True)
