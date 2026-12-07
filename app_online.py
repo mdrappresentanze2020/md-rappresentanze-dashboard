@@ -2662,14 +2662,20 @@ def benefits_summary_page(user):
     div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button *{color:#fff!important;-webkit-text-fill-color:#fff!important}
     .benefits-inline-ok{background:#eef8fc;color:#087dac;border:1px solid #b9ddeb;border-radius:7px;padding:7px 10px;margin:7px 0;font-size:12px;font-weight:700}
     .benefits-mobile-only{display:none}
-    div[class*="st-key-benefits_mobile_product_"],div[class*="st-key-benefits_mobile_add_qty_"],div[class*="st-key-benefits_mobile_add_"]{display:none}
+    div[class*="st-key-benefits_mobile_product_"],div[class*="st-key-benefits_mobile_add_qty_"],div[class*="st-key-benefits_mobile_add_"],div[class*="st-key-benefits_mobile_confirm_"]{display:none}
     .benefits-desktop-grid{display:block}
     .benefits-mobile-card{display:none}
     .benefits-grid-head{border-radius:0!important;border-color:#cbdde6!important;background:#edf7fb!important;color:#17212b!important}
     .benefits-grid-cell{border-radius:0!important;border-color:#d7dde3!important}
+    /* Overrides finali pagina vantaggi: nessun controllo nero */
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] div[data-baseweb="input"]{background:#ffffff!important;background-color:#ffffff!important;border:1px solid #8ccfe6!important}
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] button{background:#dff3fb!important;background-color:#dff3fb!important;color:#087dac!important;border:0!important}
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button{background:#087dac!important;background-color:#087dac!important;color:#ffffff!important;border-color:#087dac!important}
+    div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] > div{background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important;border:1px solid #8ccfe6!important}
     @media(max-width:600px){
       .benefits-desktop-grid{display:none!important}
-      div[class*="st-key-benefits_mobile_product_"],div[class*="st-key-benefits_mobile_add_qty_"],div[class*="st-key-benefits_mobile_add_"]{display:block!important}
+      div[class*="st-key-benefits_desktop_form_"]{display:none!important}
+      div[class*="st-key-benefits_mobile_product_"],div[class*="st-key-benefits_mobile_add_qty_"],div[class*="st-key-benefits_mobile_add_"],div[class*="st-key-benefits_mobile_confirm_"]{display:block!important}
       div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] > div{background:#fff!important;background-color:#fff!important;color:#17212b!important;border:1px solid #a9d8e9!important}
       div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
       div[class*="st-key-benefits_mobile_add_qty_"] input{background:#fff!important;background-color:#fff!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important;border-color:#a9d8e9!important}
@@ -2677,6 +2683,8 @@ def benefits_summary_page(user):
       div[class*="st-key-benefits_mobile_add_qty_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
       div[class*="st-key-benefits_mobile_add_"] button{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border:1px solid #087dac!important}
       div[class*="st-key-benefits_mobile_add_"] button *{color:#fff!important;-webkit-text-fill-color:#fff!important}
+      div[class*="st-key-benefits_mobile_confirm_"] button{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border:1px solid #087dac!important}
+      div[class*="st-key-benefits_mobile_confirm_"] button *{color:#fff!important;-webkit-text-fill-color:#fff!important}
       .benefits-mobile-only{display:block!important}.benefits-mobile-card{display:block!important;background:#fff;border:1px solid #cfe3ec;border-radius:10px;padding:10px 11px;margin:0 0 10px}
       .benefits-mobile-product{font-size:15px;font-weight:750;color:#087dac;margin-bottom:8px}
       .benefits-mobile-badge{float:right;background:#e7f5fb;color:#087dac;border:1px solid #b9ddeb;border-radius:16px;padding:2px 8px;font-size:12px}
@@ -3007,7 +3015,7 @@ def benefits_summary_page(user):
             add_qty=st.number_input("Quantità",min_value=0,value=selected_current,step=1,key=mobile_qty_key)
         with add_cols[1]:
             st.markdown('<div style="height:28px"></div>',unsafe_allow_html=True)
-            add_clicked=st.button("Conferma quantità",key=f"benefits_mobile_add_{code}_{family_key}",use_container_width=True)
+            add_clicked=st.button("Imposta quantità",key=f"benefits_mobile_add_{code}_{family_key}",use_container_width=True)
         if add_clicked:
             updated_qty[selected_product]=int(add_qty)
             st.session_state[qty_state_key]=updated_qty
@@ -3057,8 +3065,10 @@ def benefits_summary_page(user):
             st.markdown(''.join(mobile_table),unsafe_allow_html=True)
         else:
             st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-empty">Nessun prodotto aggiunto.</div></div>',unsafe_allow_html=True)
-        if add_clicked:
-            st.rerun()
+        # Su mobile la conferma definitiva viene mostrata subito sotto la tabella riepilogativa.
+        mobile_confirm=st.button("Conferma modifiche",key=f"benefits_mobile_confirm_{code}_{family_key}",use_container_width=True)
+        if mobile_confirm:
+            st.session_state[qty_state_key]=updated_qty
 
         if updated_qty!=st.session_state.get(qty_state_key,{}):
             st.session_state[qty_state_key]=updated_qty
