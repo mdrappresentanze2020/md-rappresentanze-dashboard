@@ -2677,12 +2677,6 @@ def benefits_summary_page(user):
     div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] > div{background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important;border:1px solid #8ccfe6!important}
     div[class*="st-key-benefits_mobile_table_form_"]{display:none!important}
     @media(max-width:600px){
-      .mobile-benefits-head{display:grid;grid-template-columns:2.2fr .8fr 1.05fr 1.05fr 1.05fr;background:#eaf6fb;color:#087dac;border:1px solid #b9ddeb;border-radius:7px 7px 0 0;font-size:10px;font-weight:750;padding:6px 4px;gap:4px}
-      .mobile-benefits-cell{background:#fff;color:#17212b;border-bottom:1px solid #dce8ed;padding:9px 3px;font-size:10px;min-height:38px;display:flex;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .mobile-benefits-cell.product{font-weight:650;white-space:normal}
-      div[class*="st-key-benefits_mobile_qty_"] [data-baseweb="select"] > div{background:#fff!important;background-color:#fff!important;border:1px solid #8ccfe6!important;color:#087dac!important;min-height:36px!important}
-      div[class*="st-key-benefits_mobile_qty_"] [data-baseweb="select"] *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
-      div[class*="st-key-benefits_mobile_table_form_"] [data-testid="stFormSubmitButton"]{margin-top:10px!important}
       div[class*="st-key-benefits_desktop_qty_form_"]{display:none!important}
       div[class*="st-key-benefits_mobile_table_form_"]{display:block!important}
       div[class*="st-key-benefits_mobile_table_form_"] [data-testid="stForm"]{background:#fff!important;border:1px solid #b9ddeb!important;border-radius:9px!important;padding:10px!important}
@@ -3018,31 +3012,6 @@ def benefits_summary_page(user):
             changed_qty={product:int(value) for product,value in pending_qty.items() if int(value)!=int(original_qty.get(product,0))}
             if changed_qty:
                 updated_qty.update(changed_qty)
-                st.session_state[qty_state_key]=updated_qty
-                st.rerun()
-
-        # Mobile: tabella chiara con menu quantità per riga e conferma unica sotto.
-        mobile_rows_df=compact.copy()
-        mobile_rows_df["Quantità"]=mobile_rows_df["Prodotto"].astype(str).map(lambda p:max(int(updated_qty.get(p,0)),0))
-        with st.form(key=f"benefits_mobile_table_form_{code}_{family_key}",clear_on_submit=False):
-            st.markdown('<div class="benefits-mobile-summary-title">Riepilogo vantaggi categoria</div>',unsafe_allow_html=True)
-            st.markdown('<div class="mobile-benefits-head"><span>Prodotto</span><span>Q.tà</span><span>Netto/pz</span><span>Netto Q1</span><span>Tot. Q1</span></div>',unsafe_allow_html=True)
-            mobile_pending={}
-            opts=list(range(0,101))
-            for row_index,(_,row) in enumerate(mobile_rows_df.iterrows()):
-                product=str(row["Prodotto"]); current=max(int(row["Quantità"]),0)
-                cols=st.columns([2.2,.8,1.05,1.05,1.05],gap="small")
-                cols[0].markdown(f'<div class="mobile-benefits-cell product">{html.escape(product)}</div>',unsafe_allow_html=True)
-                with cols[1]:
-                    mobile_pending[product]=st.selectbox("Q.tà",opts,index=min(current,100),key=f"benefits_mobile_qty_{code}_{family_key}_{row_index}",label_visibility="collapsed")
-                cols[2].markdown(f'<div class="mobile-benefits-cell">{html.escape(str(row["Netto effettivo / pz"]))}</div>',unsafe_allow_html=True)
-                cols[3].markdown(f'<div class="mobile-benefits-cell">{html.escape(str(row["Netto finale se Q1"]))}</div>',unsafe_allow_html=True)
-                cols[4].markdown(f'<div class="mobile-benefits-cell">{html.escape(str(row["Totale se Q1"]))}</div>',unsafe_allow_html=True)
-            mobile_confirm=st.form_submit_button("Conferma modifiche",use_container_width=True)
-        if mobile_confirm:
-            changed={p:int(q) for p,q in mobile_pending.items() if int(q)!=int(updated_qty.get(p,0))}
-            if changed:
-                updated_qty.update(changed)
                 st.session_state[qty_state_key]=updated_qty
                 st.rerun()
 
