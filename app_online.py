@@ -2671,6 +2671,10 @@ def benefits_summary_page(user):
       .benefits-mobile-badge{float:right;background:#e7f5fb;color:#087dac;border:1px solid #b9ddeb;border-radius:16px;padding:2px 8px;font-size:12px}
       .benefits-mobile-picker-title,.benefits-mobile-summary-title{color:#087dac;font-weight:800;font-size:15px;margin:8px 0}
       .benefits-mobile-empty{background:#f7f7f7;border:1px solid #d7e5eb;border-radius:8px;padding:10px;color:#66727c}
+      .benefits-mobile-table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid #b9ddeb;border-radius:8px;background:#fff}
+      .benefits-mobile-table{border-collapse:collapse;min-width:690px;width:100%;font-size:11px;background:#fff}
+      .benefits-mobile-table th{background:#0788bd;color:#fff;padding:6px 5px;border:1px solid #fff;white-space:nowrap;text-align:left}
+      .benefits-mobile-table td{background:#fff;color:#17212b;padding:6px 5px;border:1px solid #cfe3ec;white-space:nowrap}
       div[class*="st-key-benefits_qty_control_"]{display:none!important}
       .benefits-mobile-row{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #edf1f3;padding:6px 0;font-size:13px}
       .benefits-mobile-label{color:#66727c;font-weight:650}
@@ -2977,6 +2981,7 @@ def benefits_summary_page(user):
             add_clicked=st.button("Aggiungi",key=f"benefits_mobile_add_{code}_{family_key}",use_container_width=True)
         if add_clicked:
             updated_qty[selected_product]=selected_current+int(add_qty)
+            st.session_state[qty_state_key]=updated_qty
 
         # Riepilogo mobile della categoria: ricalcola subito i vantaggi sui prodotti selezionati.
         mobile_calc=section_df.copy()
@@ -3011,24 +3016,23 @@ def benefits_summary_page(user):
         mobile_calc["Netto finale se Q2"]=mobile_calc["_netto_pre"].map(lambda v:euro(max(v*(1-q2_scenario_rate),0)))
         mobile_calc["Totale se Q1"]=mobile_calc.apply(lambda r:euro(max(r["_netto_pre"]*(1-q1_scenario_rate),0)*r["_qty"]),axis=1)
         mobile_calc["Totale se Q2"]=mobile_calc.apply(lambda r:euro(max(r["_netto_pre"]*(1-q2_scenario_rate),0)*r["_qty"]),axis=1)
-        mobile_rows=[]
-        mobile_display_columns=[c for c in display_columns if c in mobile_calc.columns]
-        for _,row in mobile_calc.iterrows():
-            product=str(row["Prodotto"]); qty=max(int(row["Quantità"]),0)
-            if qty<=0: continue
-            mobile_rows.append('<div class="benefits-mobile-card">')
-            mobile_rows.append(f'<div class="benefits-mobile-product">{html.escape(product)} <span class="benefits-mobile-badge">Q.tà {qty}</span></div>')
-            for column in mobile_display_columns:
-                if column in ("Prodotto","Quantità"): continue
-                mobile_rows.append(f'<div class="benefits-mobile-row"><span class="benefits-mobile-label">{html.escape(column_labels.get(column,column))}</span><span class="benefits-mobile-value">{html.escape(str(row[column]))}</span></div>')
-            mobile_rows.append('</div>')
-        if mobile_rows:
-            st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-summary-title">Riepilogo vantaggi prodotti selezionati</div>'+''.join(mobile_rows)+'</div>',unsafe_allow_html=True)
+        mobile_selected=mobile_calc[mobile_calc["_qty"]>0].copy()
+        if not mobile_selected.empty:
+            mobile_table=['<div class="benefits-mobile-only"><div class="benefits-mobile-summary-title">Riepilogo vantaggi prodotti selezionati</div><div class="benefits-mobile-table-wrap"><table class="benefits-mobile-table"><thead><tr><th>Prodotto</th><th>Q.tà</th><th>Netto/pz</th><th>Netto Q1</th><th>Netto Q2</th><th>Tot. Q1</th><th>Tot. Q2</th></tr></thead><tbody>']
+            for _,row in mobile_selected.iterrows():
+                mobile_table.append('<tr>')
+                for value in [row["Prodotto"],int(row["Quantità"]),row["Netto effettivo / pz"],row["Netto finale se Q1"],row["Netto finale se Q2"],row["Totale se Q1"],row["Totale se Q2"]]:
+                    mobile_table.append(f'<td>{html.escape(str(value))}</td>')
+                mobile_table.append('</tr>')
+            mobile_table.append('</tbody></table></div></div>')
+            st.markdown(''.join(mobile_table),unsafe_allow_html=True)
         else:
             st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-empty">Nessun prodotto aggiunto.</div></div>',unsafe_allow_html=True)
+        if add_clicked:
+            st.rerun()
+
         if updated_qty!=st.session_state.get(qty_state_key,{}):
             st.session_state[qty_state_key]=updated_qty
-            st.rerun()
 
     st.subheader("Riepilogo complessivo")
     r1,r2,r3=st.columns(3)
