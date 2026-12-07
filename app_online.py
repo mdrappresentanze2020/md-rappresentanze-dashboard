@@ -2641,6 +2641,10 @@ def benefits_summary_page(user):
     div[class*="st-key-benefits_table_"] [role="gridcell"],
     div[class*="st-key-benefits_table_"] [role="gridcell"] *{background:#ffffff!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important}
     div[class*="st-key-benefits_table_"] [role="gridcell"] input{background:#eef8fc!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    .benefits-grid-head{background:#eaf6fb;color:#087dac;border:1px solid #c9e2ec;border-radius:6px;padding:7px 5px;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .benefits-grid-cell{background:#fff;color:#17212b;border:1px solid #d7e5eb;border-radius:5px;padding:7px 5px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:32px}
+    div[class*="st-key-benefits_grid_qty_"] input{background:#eef8fc!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #a9d8e9!important;font-size:11px!important;min-height:32px!important;height:32px!important;padding:4px 6px!important}
+    div[class*="st-key-benefits_grid_qty_"] button{min-height:30px!important;height:30px!important}
     @media(max-width:600px){
       .main .block-container{padding-top:.25rem!important}
       .benefits-title{font-size:21px!important;line-height:1.15!important;padding:9px 11px!important;margin:2px 0 6px!important}
@@ -2896,34 +2900,35 @@ def benefits_summary_page(user):
         if not show_extra and "Extra sconto" in compact.columns:
             compact=compact.drop(columns=["Extra sconto"])
         print_detail_tables.append({"title":section_title,"caption":rate_text,"columns":list(compact.columns),"rows":compact.to_dict("records")})
-        editor_key=f"benefits_table_{code}_{family_key}"
-        edited_compact=st.data_editor(
-            light_table(compact),
-            use_container_width=True,
-            hide_index=True,
-            height=36*(len(compact)+1)+4,
-            key=editor_key,
-            disabled=[column for column in compact.columns if column!="Quantità"],
-            column_config={
-                "Prodotto":st.column_config.TextColumn("Prodotto",width="medium"),
-                "Quantità":st.column_config.NumberColumn("Q.tà",min_value=0,step=1,format="%d",width="small",help="Modifica direttamente la quantità: il riepilogo si aggiorna automaticamente."),
-                "Listino":st.column_config.TextColumn("Listino",width="small"),
-                "Extra sconto":st.column_config.TextColumn("Extra",width="small"),
-                "Sconto quantità":st.column_config.TextColumn("Sc. q.tà",width="small"),
-                "Beneficio omaggio / pz":st.column_config.TextColumn("Omaggio/pz",width="small"),
-                "Netto effettivo / pz":st.column_config.TextColumn("Netto/pz",width="small"),
-                "Super Pre Q1 10%":st.column_config.TextColumn("Super Q1",width="small"),
-                "Premio Q1 3%":st.column_config.TextColumn("Premio Q1",width="small"),
-                "Premio fine anno":st.column_config.TextColumn("Fine anno",width="small"),
-                "Netto finale se Q1":st.column_config.TextColumn("Netto Q1",width="small"),
-                "Super Pre Q2 5%":st.column_config.TextColumn("Super Q2",width="small"),
-                "Netto finale se Q2":st.column_config.TextColumn("Netto Q2",width="small"),
-                "Totale se Q1":st.column_config.TextColumn("Tot. Q1",width="small"),
-                "Totale se Q2":st.column_config.TextColumn("Tot. Q2",width="small"),
-            },
-        )
-        edited_qty=pd.to_numeric(edited_compact["Quantità"],errors="coerce").fillna(0).clip(lower=0).astype(int)
-        updated_qty=dict(zip(edited_compact["Prodotto"].astype(str),edited_qty))
+        # Tabella visuale chiara: usiamo controlli Streamlit nativi invece del canvas
+        # di st.data_editor, che ereditava intestazioni e celle nere dal tema globale.
+        display_columns=list(compact.columns)
+        column_labels={
+            "Prodotto":"Prodotto","Quantità":"Q.tà","Listino":"Listino","Extra sconto":"Extra",
+            "Sconto quantità":"Sc. q.tà","Beneficio omaggio / pz":"Omaggio/pz",
+            "Netto effettivo / pz":"Netto/pz","Super Pre Q1 10%":"Super Q1",
+            "Premio Q1 3%":"Premio Q1","Premio fine anno":"Fine anno",
+            "Netto finale se Q1":"Netto Q1","Super Pre Q2 5%":"Super Q2",
+            "Netto finale se Q2":"Netto Q2","Totale se Q1":"Tot. Q1","Totale se Q2":"Tot. Q2",
+        }
+        widths=[2.5 if c=="Prodotto" else 1.0 for c in display_columns]
+        header_cols=st.columns(widths,gap="small")
+        for col_widget,column in zip(header_cols,display_columns):
+            col_widget.markdown(f'<div class="benefits-grid-head">{html.escape(column_labels.get(column,column))}</div>',unsafe_allow_html=True)
+        updated_qty={}
+        for row_index,(_,row) in enumerate(compact.iterrows()):
+            row_cols=st.columns(widths,gap="small")
+            for col_widget,column in zip(row_cols,display_columns):
+                if column=="Quantità":
+                    value=max(int(pd.to_numeric(row[column],errors="coerce") or 0),0)
+                    edited_value=col_widget.number_input(
+                        "Q.tà",min_value=0,value=value,step=1,
+                        key=f"benefits_grid_qty_{code}_{family_key}_{row_index}",
+                        label_visibility="collapsed",
+                    )
+                    updated_qty[str(row["Prodotto"])]=int(edited_value)
+                else:
+                    col_widget.markdown(f'<div class="benefits-grid-cell">{html.escape(str(row[column]))}</div>',unsafe_allow_html=True)
         if updated_qty!=st.session_state.get(qty_state_key,{}):
             st.session_state[qty_state_key]=updated_qty
             st.rerun()
