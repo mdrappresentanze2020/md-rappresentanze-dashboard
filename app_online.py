@@ -73,8 +73,8 @@ button[aria-label="Close sidebar"]::after,button[aria-label="Chiudi sidebar"]::a
 [data-testid="stIconMaterial"],.material-symbols-rounded,.material-symbols-outlined{font-family:"Material Symbols Rounded","Material Symbols Outlined"!important}
 
 /* Testo sempre bianco in tutti i pulsanti/riquadri a sfondo scuro */
-button[kind="primary"],button[kind="secondary"],div[data-testid="stFormSubmitButton"] button,.stButton button{color:#ffffff!important}
-button[kind="primary"] *,button[kind="secondary"] *,div[data-testid="stFormSubmitButton"] button *,.stButton button *{color:#ffffff!important}
+button[kind="primary"],button[kind="secondary"],div[data-testid="stFormSubmitButton"] button,.stButton button{color:#087dac!important;background:#eaf6fb!important;background-color:#eaf6fb!important;border-color:#8ccfe6!important}
+button[kind="primary"] *,button[kind="secondary"] *,div[data-testid="stFormSubmitButton"] button *,.stButton button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
 /* Pulsante Apri PDF ben visibile */
 [data-testid="stDownloadButton"] button[kind="primary"]{background:#d63f4f!important;border-color:#d63f4f!important;color:#ffffff!important;font-weight:800!important}
 [data-testid="stDownloadButton"] button[kind="primary"] *{color:#ffffff!important}
@@ -2659,7 +2659,7 @@ def benefits_summary_page(user):
     div[class*="st-key-benefits_desktop_form_"] [data-baseweb="input"],div[class*="st-key-benefits_desktop_form_"] [data-baseweb="input"] > div{background:#fff!important;background-color:#fff!important;border-color:#a9d8e9!important}
     div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] button{background:#eaf6fb!important;background-color:#eaf6fb!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important}
     div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] svg{fill:#087dac!important;color:#087dac!important}
-    div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button *{color:#fff!important;-webkit-text-fill-color:#fff!important}
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
     .benefits-inline-ok{background:#eef8fc;color:#087dac;border:1px solid #b9ddeb;border-radius:7px;padding:7px 10px;margin:7px 0;font-size:12px;font-weight:700}
     .benefits-mobile-only{display:none}
     div[class*="st-key-benefits_mobile_product_"],div[class*="st-key-benefits_mobile_add_qty_"],div[class*="st-key-benefits_mobile_add_"],div[class*="st-key-benefits_mobile_confirm_"]{display:none}
@@ -2668,6 +2668,10 @@ def benefits_summary_page(user):
     .benefits-grid-head{border-radius:0!important;border-color:#cbdde6!important;background:#edf7fb!important;color:#17212b!important}
     .benefits-grid-cell{border-radius:0!important;border-color:#d7dde3!important}
     /* Overrides finali pagina vantaggi: nessun controllo nero */
+    [data-testid="stSelectbox"] [data-baseweb="select"] > div{background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important;border:1px solid #8ccfe6!important}
+    [data-testid="stSelectbox"] [data-baseweb="select"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+    [data-testid="stSelectbox"] [data-baseweb="select"] svg{color:#087dac!important;fill:#087dac!important}
+    [data-testid="stCheckbox"] input:checked + div{background:#087dac!important;border-color:#087dac!important}
     div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] div[data-baseweb="input"]{background:#ffffff!important;background-color:#ffffff!important;border:1px solid #8ccfe6!important}
     div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] button{background:#dff3fb!important;background-color:#dff3fb!important;color:#087dac!important;border:0!important}
     div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button{background:#087dac!important;background-color:#087dac!important;color:#ffffff!important;border-color:#087dac!important}
@@ -2683,8 +2687,8 @@ def benefits_summary_page(user):
       div[class*="st-key-benefits_mobile_add_qty_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
       div[class*="st-key-benefits_mobile_add_"] button{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border:1px solid #087dac!important}
       div[class*="st-key-benefits_mobile_add_"] button *{color:#fff!important;-webkit-text-fill-color:#fff!important}
-      div[class*="st-key-benefits_mobile_confirm_"] button{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border:1px solid #087dac!important}
-      div[class*="st-key-benefits_mobile_confirm_"] button *{color:#fff!important;-webkit-text-fill-color:#fff!important}
+      div[class*="st-key-benefits_mobile_confirm_"] button{background:#dff3fb!important;background-color:#dff3fb!important;color:#087dac!important;border:1px solid #8ccfe6!important}
+      div[class*="st-key-benefits_mobile_confirm_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
       .benefits-mobile-only{display:block!important}.benefits-mobile-card{display:block!important;background:#fff;border:1px solid #cfe3ec;border-radius:10px;padding:10px 11px;margin:0 0 10px}
       .benefits-mobile-product{font-size:15px;font-weight:750;color:#087dac;margin-bottom:8px}
       .benefits-mobile-badge{float:right;background:#e7f5fb;color:#087dac;border:1px solid #b9ddeb;border-radius:16px;padding:2px 8px;font-size:12px}
@@ -5895,8 +5899,8 @@ if not st.session_state.user:
 div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] button{background:#dff3fb!important;background-color:#dff3fb!important;color:#087dac!important;border-color:#b9ddeb!important}
 div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
 div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] svg{color:#087dac!important;fill:#087dac!important}
-div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border-color:#087dac!important}
-div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button *{color:#fff!important;-webkit-text-fill-color:#fff!important}
+div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button{background:#dff3fb!important;background-color:#dff3fb!important;color:#087dac!important;border-color:#8ccfe6!important}
+div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
 div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] > div{background:#fff!important;background-color:#fff!important;color:#17212b!important;border-color:#8ccfe6!important}
 div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
 @media(max-width:600px){
