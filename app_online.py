@@ -2677,7 +2677,18 @@ def benefits_summary_page(user):
     div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] > div{background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important;border:1px solid #8ccfe6!important}
     div[class*="st-key-benefits_mobile_table_form_"]{display:none!important}
     .benefits-mobile-summary-table{display:none}
+    .benefits-mobile-category-strip{display:none}
     @media(max-width:600px){
+      .benefits-mobile-category-strip{display:flex!important;align-items:center;justify-content:space-between;gap:8px;background:#eaf6fb;border:1px solid #b9ddeb;border-radius:8px;padding:7px 9px;margin:8px 0 5px;color:#087dac;font-size:12px}
+      .benefits-mobile-category-strip b{font-size:13px;color:#087dac}
+      .benefits-mobile-category-strip span{font-size:10px;font-weight:700;color:#526674;text-align:right}
+      .benefits-mobile-category-strip + h3{display:none!important}
+      .benefits-mobile-category-strip + h3 + div[data-testid="stCaptionContainer"]{display:none!important}
+      .benefits-mobile-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:0 0 5px}
+      .benefits-mobile-kpis span{display:flex;flex-direction:column;background:#f5fbfd;border:1px solid #cfe3ec;border-radius:6px;padding:5px 4px;color:#17212b;font-size:10px;text-align:center}
+      .benefits-mobile-kpis b{color:#087dac;font-size:9px;margin-bottom:2px}
+      .benefits-mobile-summary-table table{min-width:430px!important;font-size:10px!important}
+      .benefits-mobile-summary-table th,.benefits-mobile-summary-table td{padding:4px 4px!important}
       /* Mobile compatto: meno altezza, lettura rapida */
       h3{font-size:17px!important;line-height:1.15!important;margin:10px 0 3px!important}
       .benefits-qty-title{font-size:14px!important;margin:3px 0 6px!important}
@@ -2694,8 +2705,6 @@ def benefits_summary_page(user):
       .benefits-mobile-summary-title{font-size:13px!important;margin:3px 0 5px!important}
       .benefits-mobile-summary-table table{min-width:520px!important;font-size:10px!important}
       .benefits-mobile-summary-table th,.benefits-mobile-summary-table td{padding:5px 4px!important}
-      .benefits-mobile-summary-table th:nth-child(5),.benefits-mobile-summary-table td:nth-child(5),
-      .benefits-mobile-summary-table th:nth-child(7),.benefits-mobile-summary-table td:nth-child(7){display:none!important}
       .benefits-mobile-summary-table{display:block!important;width:100%;margin:10px 0 14px;background:#fff}
       .benefits-mobile-summary-scroll{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid #b9ddeb;border-radius:8px;background:#fff}
       .benefits-mobile-summary-table table{border-collapse:collapse;min-width:680px;width:100%;font-size:11px;background:#fff}
@@ -2968,6 +2977,7 @@ def benefits_summary_page(user):
             ordered_families+=1
             print_family_rows.append({"famiglia":section_title,"quantita":family_qty,"premi":family_prize_q1,"totale":family_after_q1})
 
+        st.markdown(f'<div class="benefits-mobile-category-strip"><b>{html.escape(section_title)}</b><span>{family_qty} pz · Q1 {euro(family_after_q1)}</span></div>',unsafe_allow_html=True)
         st.markdown(f"### {section_title}")
         st.caption(rate_text)
         if family_key in ("EDGE F","AQUA F"):
@@ -3039,9 +3049,9 @@ def benefits_summary_page(user):
                 st.rerun()
 
         # Solo mobile: tabella riepilogativa, come richiesto, dopo Modifica quantità.
-        mobile_summary_html=['<div class="benefits-mobile-summary-table"><div class="benefits-mobile-summary-title">Riepilogo vantaggi categoria</div><div class="benefits-mobile-summary-scroll"><table><thead><tr><th>Prodotto</th><th>Q.tà</th><th>Netto/pz</th><th>Netto Q1</th><th>Netto Q2</th><th>Tot. Q1</th><th>Tot. Q2</th></tr></thead><tbody>']
+        mobile_summary_html=['<div class="benefits-mobile-summary-table"><div class="benefits-mobile-summary-title">Riepilogo</div><div class="benefits-mobile-kpis"><span><b>Pezzi</b>'+str(family_qty)+'</span><span><b>Totale Q1</b>'+euro(family_after_q1)+'</span><span><b>Vantaggio</b>'+euro(family_prize_q1)+'</span></div><div class="benefits-mobile-summary-scroll"><table><thead><tr><th>Prodotto</th><th>Q.tà</th><th>Netto Q1</th><th>Tot. Q1</th></tr></thead><tbody>']
         for _,mrow in compact.iterrows():
-            vals=[mrow.get("Prodotto",""),mrow.get("Quantità",0),mrow.get("Netto effettivo / pz",""),mrow.get("Netto finale se Q1",""),mrow.get("Netto finale se Q2",""),mrow.get("Totale se Q1",""),mrow.get("Totale se Q2","")]
+            vals=[mrow.get("Prodotto",""),mrow.get("Quantità",0),mrow.get("Netto finale se Q1",""),mrow.get("Totale se Q1","")]
             mobile_summary_html.append('<tr>'+''.join(f'<td>{html.escape(str(v))}</td>' for v in vals)+'</tr>')
         mobile_summary_html.append('</tbody></table></div></div>')
         st.markdown(''.join(mobile_summary_html),unsafe_allow_html=True)
