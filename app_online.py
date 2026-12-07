@@ -3014,6 +3014,9 @@ def benefits_summary_page(user):
             if changed_qty:
                 updated_qty.update(changed_qty)
                 st.session_state[qty_state_key]=updated_qty
+                # Il submit avviene dopo il calcolo della tabella: un solo rerun applica
+                # subito i nuovi valori, evitando di premere Conferma una seconda volta.
+                st.rerun()
 
         # Riepilogo mobile della categoria: ricalcola subito i vantaggi sui prodotti selezionati.
         mobile_calc=section_df.copy()
