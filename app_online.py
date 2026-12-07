@@ -2617,6 +2617,15 @@ def benefits_summary_page(user):
     .print-summary-only{display:none;}
     .benefits-title{font-size:28px;line-height:1.15;font-weight:700;color:#17212b;background:#fff;border:1px solid #b9ddeb;border-left:4px solid #67bfdc;border-radius:10px;padding:12px 14px;margin:0 0 8px 0}
     .benefits-section{font-size:22px;line-height:1.2;font-weight:700;color:#17212b;background:#fff;border:1px solid #d7e7ef;border-left:4px solid #67bfdc;border-radius:9px;padding:9px 12px;margin:16px 0 9px}
+    /* Riepilogo vantaggi: override robusti desktop + mobile */
+    div[class*="st-key-benefits_table_"] [role="columnheader"]{background:#dff3fb!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[class*="st-key-benefits_table_"] [role="columnheader"] *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[class*="st-key-benefits_table_"] [role="gridcell"]{background:#ffffff!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+    div[class*="st-key-benefits_table_"] [role="gridcell"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+    div[class*="st-key-benefits_table_"] [role="gridcell"] input{background:#eef8fc!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;font-weight:700!important}
+    div[class*="st-key-benefits_summary_pdf"] button,div[class*="st-key-benefits_summary_pdf"] a{background:#087dac!important;background-color:#087dac!important;border-color:#087dac!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
+    div[class*="st-key-benefits_summary_pdf"] button *,div[class*="st-key-benefits_summary_pdf"] a *{color:#fff!important;-webkit-text-fill-color:#fff!important}
+    div[class*="st-key-benefits_summary_pdf"] button:hover,div[class*="st-key-benefits_summary_pdf"] a:hover{background:#066b93!important;background-color:#066b93!important;border-color:#066b93!important}
     @media(max-width:600px){
       .main .block-container{padding-top:.25rem!important}
       .benefits-title{font-size:21px!important;line-height:1.15!important;padding:9px 11px!important;margin:2px 0 6px!important}
@@ -2877,7 +2886,7 @@ def benefits_summary_page(user):
             light_table(compact),
             use_container_width=True,
             hide_index=True,
-            height=max(122,35*(len(compact)+1)),
+            height=max(180,42*(len(compact)+1)+18),
             key=editor_key,
             disabled=[column for column in compact.columns if column!="Quantità"],
             column_config={
