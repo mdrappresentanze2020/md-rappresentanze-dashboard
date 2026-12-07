@@ -2656,7 +2656,11 @@ def benefits_summary_page(user):
     div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] button{background:#eaf6fb!important;background-color:#eaf6fb!important;color:#087dac!important;border-color:#a9d8e9!important}
     div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
     div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border:1px solid #087dac!important;border-radius:7px!important;font-weight:700!important;min-height:42px!important}
+    div[class*="st-key-benefits_desktop_form_"] [data-baseweb="input"],div[class*="st-key-benefits_desktop_form_"] [data-baseweb="input"] > div{background:#fff!important;background-color:#fff!important;border-color:#a9d8e9!important}
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] button{background:#eaf6fb!important;background-color:#eaf6fb!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] svg{fill:#087dac!important;color:#087dac!important}
     div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button *{color:#fff!important;-webkit-text-fill-color:#fff!important}
+    .benefits-inline-ok{background:#eef8fc;color:#087dac;border:1px solid #b9ddeb;border-radius:7px;padding:7px 10px;margin:7px 0;font-size:12px;font-weight:700}
     .benefits-mobile-only{display:none}
     div[class*="st-key-benefits_mobile_product_"],div[class*="st-key-benefits_mobile_add_qty_"],div[class*="st-key-benefits_mobile_add_"]{display:none}
     .benefits-desktop-grid{display:block}
@@ -2986,9 +2990,9 @@ def benefits_summary_page(user):
             if changed_qty:
                 updated_qty.update(changed_qty)
                 st.session_state[qty_state_key]=updated_qty
-                st.success(f"Aggiornate {len(changed_qty)} quantità.")
+                st.markdown(f'<div class="benefits-inline-ok">{len(changed_qty)} quantità aggiornate</div>',unsafe_allow_html=True)
             else:
-                st.info("Nessuna quantità modificata.")
+                pass
 
         st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-picker-title">Seleziona o modifica prodotto</div></div>',unsafe_allow_html=True)
         product_options=compact["Prodotto"].astype(str).tolist()
