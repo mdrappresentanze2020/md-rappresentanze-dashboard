@@ -2634,6 +2634,13 @@ def benefits_summary_page(user):
       --gdg-border-color:#cbdde6!important;--gdg-horizontal-border-color:#d7e5eb!important;
     }
     div[class*="st-key-benefits_table_"] [data-testid="stDataEditor"]{background:#fff!important;color:#17212b!important}
+    /* Riepilogo vantaggi: elimina definitivamente intestazioni/celle nere */
+    div[class*="st-key-benefits_table_"] [data-testid="stDataEditor"] canvas{background:#ffffff!important}
+    div[class*="st-key-benefits_table_"] [role="columnheader"],
+    div[class*="st-key-benefits_table_"] [role="columnheader"] *{background:#eaf6fb!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+    div[class*="st-key-benefits_table_"] [role="gridcell"],
+    div[class*="st-key-benefits_table_"] [role="gridcell"] *{background:#ffffff!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+    div[class*="st-key-benefits_table_"] [role="gridcell"] input{background:#eef8fc!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important}
     @media(max-width:600px){
       .main .block-container{padding-top:.25rem!important}
       .benefits-title{font-size:21px!important;line-height:1.15!important;padding:9px 11px!important;margin:2px 0 6px!important}
@@ -2894,7 +2901,7 @@ def benefits_summary_page(user):
             light_table(compact),
             use_container_width=True,
             hide_index=True,
-            height=max(150,36*(len(compact)+1)+12),
+            height=36*(len(compact)+1)+4,
             key=editor_key,
             disabled=[column for column in compact.columns if column!="Quantità"],
             column_config={
