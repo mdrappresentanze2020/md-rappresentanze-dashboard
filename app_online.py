@@ -2676,8 +2676,13 @@ def benefits_summary_page(user):
     div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stFormSubmitButton"] button{background:#087dac!important;background-color:#087dac!important;color:#ffffff!important;border-color:#087dac!important}
     div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] > div{background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important;border:1px solid #8ccfe6!important}
     div[class*="st-key-benefits_mobile_table_form_"]{display:none!important}
+    .benefits-mobile-summary-table{display:none}
     @media(max-width:600px){
-      div[class*="st-key-benefits_desktop_qty_form_"]{display:none!important}
+      .benefits-mobile-summary-table{display:block!important;width:100%;margin:10px 0 14px;background:#fff}
+      .benefits-mobile-summary-scroll{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid #b9ddeb;border-radius:8px;background:#fff}
+      .benefits-mobile-summary-table table{border-collapse:collapse;min-width:680px;width:100%;font-size:11px;background:#fff}
+      .benefits-mobile-summary-table th{background:#eaf6fb;color:#087dac;border:1px solid #c9e2ec;padding:7px 6px;font-weight:750;white-space:nowrap;text-align:left}
+      .benefits-mobile-summary-table td{background:#fff;color:#17212b;border:1px solid #d7e5eb;padding:7px 6px;white-space:nowrap}
       div[class*="st-key-benefits_mobile_table_form_"]{display:block!important}
       div[class*="st-key-benefits_mobile_table_form_"] [data-testid="stForm"]{background:#fff!important;border:1px solid #b9ddeb!important;border-radius:9px!important;padding:10px!important}
       div[class*="st-key-benefits_mobile_table_form_"] [data-testid="stDataEditor"]{background:#fff!important;color:#17212b!important}
@@ -3014,6 +3019,14 @@ def benefits_summary_page(user):
                 updated_qty.update(changed_qty)
                 st.session_state[qty_state_key]=updated_qty
                 st.rerun()
+
+        # Solo mobile: tabella riepilogativa, come richiesto, dopo Modifica quantità.
+        mobile_summary_html=['<div class="benefits-mobile-summary-table"><div class="benefits-mobile-summary-title">Riepilogo vantaggi categoria</div><div class="benefits-mobile-summary-scroll"><table><thead><tr><th>Prodotto</th><th>Q.tà</th><th>Netto/pz</th><th>Netto Q1</th><th>Netto Q2</th><th>Tot. Q1</th><th>Tot. Q2</th></tr></thead><tbody>']
+        for _,mrow in compact.iterrows():
+            vals=[mrow.get("Prodotto",""),mrow.get("Quantità",0),mrow.get("Netto effettivo / pz",""),mrow.get("Netto finale se Q1",""),mrow.get("Netto finale se Q2",""),mrow.get("Totale se Q1",""),mrow.get("Totale se Q2","")]
+            mobile_summary_html.append('<tr>'+''.join(f'<td>{html.escape(str(v))}</td>' for v in vals)+'</tr>')
+        mobile_summary_html.append('</tbody></table></div></div>')
+        st.markdown(''.join(mobile_summary_html),unsafe_allow_html=True)
 
 
     st.subheader("Riepilogo complessivo")
