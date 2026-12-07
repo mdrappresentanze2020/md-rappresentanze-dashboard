@@ -2650,6 +2650,8 @@ def benefits_summary_page(user):
     .benefits-classic-table td{background:#fff;color:#111;border:1px solid #8ccfe6;padding:5px 6px;line-height:1.12;white-space:nowrap}
     .benefits-classic-table th:first-child,.benefits-classic-table td:first-child{width:14%;text-align:left}.benefits-classic-table tbody tr:nth-child(even) td{background:#f7f7f7}
     .benefits-qty-title{color:#087dac;font-size:12px;font-weight:700;margin:8px 0 2px}
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border:1px solid #087dac!important;font-weight:700!important}
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button *{color:#fff!important;-webkit-text-fill-color:#fff!important}
     .benefits-mobile-only{display:none}
     div[class*="st-key-benefits_mobile_product_"],div[class*="st-key-benefits_mobile_add_qty_"],div[class*="st-key-benefits_mobile_add_"]{display:none}
     .benefits-desktop-grid{display:block}
@@ -2959,28 +2961,39 @@ def benefits_summary_page(user):
         desktop_html.append('</tbody></table></div>')
         st.markdown(''.join(desktop_html),unsafe_allow_html=True)
 
-        # Desktop: modifica quantità compatta. Mobile: seleziona un solo prodotto e aggiungilo al riepilogo.
+        # Desktop: inserisci tutte le quantità e applicale con un solo click.
+        # I campi sono raccolti in un form, così la pagina non si ricarica a ogni modifica.
         updated_qty=dict(st.session_state.get(qty_state_key,{}))
         st.markdown('<div class="benefits-desktop-grid"><div class="benefits-qty-title">Modifica quantità</div></div>',unsafe_allow_html=True)
-        qty_cols=st.columns(min(len(compact),5)) if len(compact)>0 else []
-        for row_index,(_,row) in enumerate(compact.iterrows()):
-            value=max(int(pd.to_numeric(updated_qty.get(str(row["Prodotto"]),row["Quantità"]),errors="coerce") or 0),0)
-            with qty_cols[row_index%len(qty_cols)]:
-                edited_value=st.number_input(str(row["Prodotto"]),min_value=0,value=value,step=1,key=f"benefits_qty_control_{code}_{family_key}_{row_index}")
-            updated_qty[str(row["Prodotto"])]=int(edited_value)
+        with st.form(key=f"benefits_desktop_form_{code}_{family_key}",clear_on_submit=False):
+            qty_cols=st.columns(min(len(compact),5)) if len(compact)>0 else []
+            pending_qty={}
+            for row_index,(_,row) in enumerate(compact.iterrows()):
+                product=str(row["Prodotto"])
+                value=max(int(pd.to_numeric(updated_qty.get(product,row["Quantità"]),errors="coerce") or 0),0)
+                with qty_cols[row_index%len(qty_cols)]:
+                    pending_qty[product]=st.number_input(product,min_value=0,value=value,step=1,key=f"benefits_qty_control_{code}_{family_key}_{row_index}")
+            confirm_qty=st.form_submit_button("Conferma e aggiorna",use_container_width=True)
+        if confirm_qty:
+            updated_qty={product:int(value) for product,value in pending_qty.items()}
+            st.session_state[qty_state_key]=updated_qty
 
-        st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-picker-title">Aggiungi prodotto</div></div>',unsafe_allow_html=True)
+        st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-picker-title">Seleziona o modifica prodotto</div></div>',unsafe_allow_html=True)
         product_options=compact["Prodotto"].astype(str).tolist()
         selected_product=st.selectbox("Prodotto",product_options,key=f"benefits_mobile_product_{code}_{family_key}")
         selected_current=max(int(updated_qty.get(selected_product,0)),0)
         add_cols=st.columns([2,1])
         with add_cols[0]:
-            add_qty=st.number_input("Quantità da aggiungere",min_value=1,value=1,step=1,key=f"benefits_mobile_add_qty_{code}_{family_key}")
+            mobile_qty_key=f"benefits_mobile_add_qty_{code}_{family_key}"
+            if st.session_state.get(f"benefits_mobile_last_product_{code}_{family_key}")!=selected_product:
+                st.session_state[mobile_qty_key]=selected_current
+                st.session_state[f"benefits_mobile_last_product_{code}_{family_key}"]=selected_product
+            add_qty=st.number_input("Quantità",min_value=0,value=selected_current,step=1,key=mobile_qty_key)
         with add_cols[1]:
             st.markdown('<div style="height:28px"></div>',unsafe_allow_html=True)
-            add_clicked=st.button("Aggiungi",key=f"benefits_mobile_add_{code}_{family_key}",use_container_width=True)
+            add_clicked=st.button("Conferma quantità",key=f"benefits_mobile_add_{code}_{family_key}",use_container_width=True)
         if add_clicked:
-            updated_qty[selected_product]=selected_current+int(add_qty)
+            updated_qty[selected_product]=int(add_qty)
             st.session_state[qty_state_key]=updated_qty
 
         # Riepilogo mobile della categoria: ricalcola subito i vantaggi sui prodotti selezionati.
@@ -3016,9 +3029,9 @@ def benefits_summary_page(user):
         mobile_calc["Netto finale se Q2"]=mobile_calc["_netto_pre"].map(lambda v:euro(max(v*(1-q2_scenario_rate),0)))
         mobile_calc["Totale se Q1"]=mobile_calc.apply(lambda r:euro(max(r["_netto_pre"]*(1-q1_scenario_rate),0)*r["_qty"]),axis=1)
         mobile_calc["Totale se Q2"]=mobile_calc.apply(lambda r:euro(max(r["_netto_pre"]*(1-q2_scenario_rate),0)*r["_qty"]),axis=1)
-        mobile_selected=mobile_calc[mobile_calc["_qty"]>0].copy()
+        mobile_selected=mobile_calc.copy()
         if not mobile_selected.empty:
-            mobile_table=['<div class="benefits-mobile-only"><div class="benefits-mobile-summary-title">Riepilogo vantaggi prodotti selezionati</div><div class="benefits-mobile-table-wrap"><table class="benefits-mobile-table"><thead><tr><th>Prodotto</th><th>Q.tà</th><th>Netto/pz</th><th>Netto Q1</th><th>Netto Q2</th><th>Tot. Q1</th><th>Tot. Q2</th></tr></thead><tbody>']
+            mobile_table=['<div class="benefits-mobile-only"><div class="benefits-mobile-summary-title">Riepilogo vantaggi categoria</div><div class="benefits-mobile-table-wrap"><table class="benefits-mobile-table"><thead><tr><th>Prodotto</th><th>Q.tà</th><th>Netto/pz</th><th>Netto Q1</th><th>Netto Q2</th><th>Tot. Q1</th><th>Tot. Q2</th></tr></thead><tbody>']
             for _,row in mobile_selected.iterrows():
                 mobile_table.append('<tr>')
                 for value in [row["Prodotto"],int(row["Quantità"]),row["Netto effettivo / pz"],row["Netto finale se Q1"],row["Netto finale se Q2"],row["Totale se Q1"],row["Totale se Q2"]]:
