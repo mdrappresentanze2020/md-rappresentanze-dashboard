@@ -2997,7 +2997,7 @@ def benefits_summary_page(user):
                 desktop_html.append(f'<td>{html.escape(str(row[column]))}</td>')
             desktop_html.append('</tr>')
         desktop_html.append('</tbody></table></div>')
-        # Desktop: tabella dettagliata nascosta; restano riepiloghi e modifica quantità già approvati.
+        # Desktop invariato rispetto alla v48: nascondiamo soltanto la tabella dettagliata duplicata.
 
         # Desktop: modifica multipla con conferma unica.
         updated_qty=dict(st.session_state.get(qty_state_key,{}))
@@ -3020,28 +3020,28 @@ def benefits_summary_page(user):
                 st.session_state[qty_state_key]=updated_qty
                 st.rerun()
 
-        # Mobile: tabella chiara, quantità selezionabile direttamente per ogni prodotto.
+        # Mobile: tabella chiara con menu quantità per riga e conferma unica sotto.
         mobile_rows_df=compact.copy()
         mobile_rows_df["Quantità"]=mobile_rows_df["Prodotto"].astype(str).map(lambda p:max(int(updated_qty.get(p,0)),0))
         with st.form(key=f"benefits_mobile_table_form_{code}_{family_key}",clear_on_submit=False):
             st.markdown('<div class="benefits-mobile-summary-title">Riepilogo vantaggi categoria</div>',unsafe_allow_html=True)
             st.markdown('<div class="mobile-benefits-head"><span>Prodotto</span><span>Q.tà</span><span>Netto/pz</span><span>Netto Q1</span><span>Tot. Q1</span></div>',unsafe_allow_html=True)
             mobile_pending={}
-            qty_options=list(range(0,101))
+            opts=list(range(0,101))
             for row_index,(_,row) in enumerate(mobile_rows_df.iterrows()):
                 product=str(row["Prodotto"]); current=max(int(row["Quantità"]),0)
-                row_cols=st.columns([2.2,.8,1.05,1.05,1.05],gap="small")
-                row_cols[0].markdown(f'<div class="mobile-benefits-cell product">{html.escape(product)}</div>',unsafe_allow_html=True)
-                with row_cols[1]:
-                    mobile_pending[product]=st.selectbox("Q.tà",qty_options,index=min(current,100),key=f"benefits_mobile_qty_{code}_{family_key}_{row_index}",label_visibility="collapsed")
-                row_cols[2].markdown(f'<div class="mobile-benefits-cell">{html.escape(str(row["Netto effettivo / pz"]))}</div>',unsafe_allow_html=True)
-                row_cols[3].markdown(f'<div class="mobile-benefits-cell">{html.escape(str(row["Netto finale se Q1"]))}</div>',unsafe_allow_html=True)
-                row_cols[4].markdown(f'<div class="mobile-benefits-cell">{html.escape(str(row["Totale se Q1"]))}</div>',unsafe_allow_html=True)
+                cols=st.columns([2.2,.8,1.05,1.05,1.05],gap="small")
+                cols[0].markdown(f'<div class="mobile-benefits-cell product">{html.escape(product)}</div>',unsafe_allow_html=True)
+                with cols[1]:
+                    mobile_pending[product]=st.selectbox("Q.tà",opts,index=min(current,100),key=f"benefits_mobile_qty_{code}_{family_key}_{row_index}",label_visibility="collapsed")
+                cols[2].markdown(f'<div class="mobile-benefits-cell">{html.escape(str(row["Netto effettivo / pz"]))}</div>',unsafe_allow_html=True)
+                cols[3].markdown(f'<div class="mobile-benefits-cell">{html.escape(str(row["Netto finale se Q1"]))}</div>',unsafe_allow_html=True)
+                cols[4].markdown(f'<div class="mobile-benefits-cell">{html.escape(str(row["Totale se Q1"]))}</div>',unsafe_allow_html=True)
             mobile_confirm=st.form_submit_button("Conferma modifiche",use_container_width=True)
         if mobile_confirm:
-            changed_mobile={p:int(q) for p,q in mobile_pending.items() if int(q)!=int(updated_qty.get(p,0))}
-            if changed_mobile:
-                updated_qty.update(changed_mobile)
+            changed={p:int(q) for p,q in mobile_pending.items() if int(q)!=int(updated_qty.get(p,0))}
+            if changed:
+                updated_qty.update(changed)
                 st.session_state[qty_state_key]=updated_qty
                 st.rerun()
 
