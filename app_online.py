@@ -823,8 +823,11 @@ def product_turnover_page(user):
     st.markdown("""
     <style>
     /* Fatturato prodotti: stile chiaro e compatto, soprattutto su smartphone */
-    .product-turnover-title{font-size:28px;line-height:1.15;font-weight:700;color:#17212b;background:#fff;border:1px solid #b9ddeb;border-left:4px solid #67bfdc;border-radius:10px;padding:12px 14px;margin:0 0 8px 0}
-    .product-turnover-section{font-size:22px;line-height:1.2;font-weight:700;color:#17212b;background:#fff;border:1px solid #d7e7ef;border-left:4px solid #67bfdc;border-radius:9px;padding:9px 12px;margin:16px 0 9px}
+    .product-turnover-title{font-size:28px;line-height:1.15;font-weight:700;color:#087dac;background:#fff;border:1px solid #b9ddeb;border-left:4px solid #67bfdc;border-radius:10px;padding:12px 14px;margin:0 0 8px 0}
+    .product-turnover-section{font-size:22px;line-height:1.2;font-weight:700;color:#087dac;background:#fff;border:1px solid #d7e7ef;border-left:4px solid #67bfdc;border-radius:9px;padding:9px 12px;margin:16px 0 9px}
+    [data-testid="stDownloadButton"] button{background:#087dac!important;border:1px solid #087dac!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
+    [data-testid="stDownloadButton"] button:hover{background:#066b93!important;border-color:#066b93!important}
+    [data-testid="stDataEditor"],[data-testid="stDataEditor"] > div{height:auto!important;max-height:none!important}
     @media(max-width:600px){
       .main .block-container{padding-top:.25rem!important}
       .product-turnover-title{font-size:21px!important;line-height:1.15!important;padding:9px 11px!important;margin:2px 0 6px!important}
@@ -2874,6 +2877,7 @@ def benefits_summary_page(user):
             light_table(compact),
             use_container_width=True,
             hide_index=True,
+            height=max(122,35*(len(compact)+1)),
             key=editor_key,
             disabled=[column for column in compact.columns if column!="Quantità"],
             column_config={
@@ -2897,7 +2901,7 @@ def benefits_summary_page(user):
     customer_name=CLIENTS.get(code,{}).get("name",code)
     benefits_pdf=build_benefits_summary_pdf(customer_name,code,print_detail_tables)
     if benefits_pdf:
-        st.download_button("Scarica PDF riepilogo",data=benefits_pdf,file_name=f"Riepilogo_vantaggi_{code}.pdf",mime="application/pdf",type="primary",key="benefits_summary_pdf")
+        st.download_button("Scarica PDF riepilogo",data=benefits_pdf,file_name=f"Riepilogo_vantaggi_{code}.pdf",mime="application/pdf",key="benefits_summary_pdf")
     else:
         st.warning("Generazione PDF non disponibile: manca reportlab nell'ambiente Streamlit.")
     print_rows_html="".join(
