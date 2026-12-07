@@ -2678,6 +2678,24 @@ def benefits_summary_page(user):
     div[class*="st-key-benefits_mobile_table_form_"]{display:none!important}
     .benefits-mobile-summary-table{display:none}
     @media(max-width:600px){
+      /* Mobile compatto: meno altezza, lettura rapida */
+      h3{font-size:17px!important;line-height:1.15!important;margin:10px 0 3px!important}
+      .benefits-qty-title{font-size:14px!important;margin:3px 0 6px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stForm"]{padding:8px 9px 7px!important;border-radius:8px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stHorizontalBlock"]{gap:2px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"]{margin-bottom:1px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] label{font-size:11px!important;line-height:1.05!important;margin-bottom:0!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-baseweb="input"]{min-height:34px!important;height:34px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] input{min-height:32px!important;height:32px!important;font-size:13px!important;padding:3px 5px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] button{min-height:32px!important;height:32px!important;width:32px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stFormSubmitButton"]{margin-top:5px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stFormSubmitButton"] button{min-height:37px!important;height:37px!important;font-size:13px!important}
+      .benefits-mobile-summary-table{margin:6px 0 9px!important}
+      .benefits-mobile-summary-title{font-size:13px!important;margin:3px 0 5px!important}
+      .benefits-mobile-summary-table table{min-width:520px!important;font-size:10px!important}
+      .benefits-mobile-summary-table th,.benefits-mobile-summary-table td{padding:5px 4px!important}
+      .benefits-mobile-summary-table th:nth-child(5),.benefits-mobile-summary-table td:nth-child(5),
+      .benefits-mobile-summary-table th:nth-child(7),.benefits-mobile-summary-table td:nth-child(7){display:none!important}
       .benefits-mobile-summary-table{display:block!important;width:100%;margin:10px 0 14px;background:#fff}
       .benefits-mobile-summary-scroll{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid #b9ddeb;border-radius:8px;background:#fff}
       .benefits-mobile-summary-table table{border-collapse:collapse;min-width:680px;width:100%;font-size:11px;background:#fff}
