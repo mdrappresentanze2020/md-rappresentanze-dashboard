@@ -2651,14 +2651,20 @@ def benefits_summary_page(user):
     .benefits-classic-table th:first-child,.benefits-classic-table td:first-child{width:14%;text-align:left}.benefits-classic-table tbody tr:nth-child(even) td{background:#f7f7f7}
     .benefits-qty-title{color:#087dac;font-size:12px;font-weight:700;margin:8px 0 2px}
     .benefits-mobile-only{display:none}
+    div[class*="st-key-benefits_mobile_product_"],div[class*="st-key-benefits_mobile_add_qty_"],div[class*="st-key-benefits_mobile_add_"]{display:none}
     .benefits-desktop-grid{display:block}
     .benefits-mobile-card{display:none}
     .benefits-grid-head{border-radius:0!important;border-color:#cbdde6!important;background:#edf7fb!important;color:#17212b!important}
     .benefits-grid-cell{border-radius:0!important;border-color:#d7dde3!important}
     @media(max-width:600px){
       .benefits-desktop-grid{display:none!important}
+      div[class*="st-key-benefits_mobile_product_"],div[class*="st-key-benefits_mobile_add_qty_"],div[class*="st-key-benefits_mobile_add_"]{display:block!important}
       .benefits-mobile-only{display:block!important}.benefits-mobile-card{display:block!important;background:#fff;border:1px solid #cfe3ec;border-radius:10px;padding:10px 11px;margin:0 0 10px}
       .benefits-mobile-product{font-size:15px;font-weight:750;color:#087dac;margin-bottom:8px}
+      .benefits-mobile-badge{float:right;background:#e7f5fb;color:#087dac;border:1px solid #b9ddeb;border-radius:16px;padding:2px 8px;font-size:12px}
+      .benefits-mobile-picker-title,.benefits-mobile-summary-title{color:#087dac;font-weight:800;font-size:15px;margin:8px 0}
+      .benefits-mobile-empty{background:#f7f7f7;border:1px solid #d7e5eb;border-radius:8px;padding:10px;color:#66727c}
+      div[class*="st-key-benefits_qty_control_"]{display:none!important}
       .benefits-mobile-row{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #edf1f3;padding:6px 0;font-size:13px}
       .benefits-mobile-label{color:#66727c;font-weight:650}
       .benefits-mobile-value{color:#17212b;text-align:right;font-weight:600}
@@ -2942,27 +2948,44 @@ def benefits_summary_page(user):
         desktop_html.append('</tbody></table></div>')
         st.markdown(''.join(desktop_html),unsafe_allow_html=True)
 
-        # Quantità: su desktop controlli compatti sotto la tabella; su mobile diventano parte delle schede prodotto.
-        updated_qty={}
+        # Desktop: modifica quantità compatta. Mobile: seleziona un solo prodotto e aggiungilo al riepilogo.
+        updated_qty=dict(st.session_state.get(qty_state_key,{}))
         st.markdown('<div class="benefits-desktop-grid"><div class="benefits-qty-title">Modifica quantità</div></div>',unsafe_allow_html=True)
         qty_cols=st.columns(min(len(compact),5)) if len(compact)>0 else []
         for row_index,(_,row) in enumerate(compact.iterrows()):
-            value=max(int(pd.to_numeric(row["Quantità"],errors="coerce") or 0),0)
+            value=max(int(pd.to_numeric(updated_qty.get(str(row["Prodotto"]),row["Quantità"]),errors="coerce") or 0),0)
             with qty_cols[row_index%len(qty_cols)]:
                 edited_value=st.number_input(str(row["Prodotto"]),min_value=0,value=value,step=1,key=f"benefits_qty_control_{code}_{family_key}_{row_index}")
             updated_qty[str(row["Prodotto"])]=int(edited_value)
 
-        # Mobile: una scheda per prodotto, con etichetta accanto ad ogni valore.
+        st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-picker-title">Aggiungi prodotto</div></div>',unsafe_allow_html=True)
+        product_options=compact["Prodotto"].astype(str).tolist()
+        selected_product=st.selectbox("Prodotto",product_options,key=f"benefits_mobile_product_{code}_{family_key}")
+        selected_current=max(int(updated_qty.get(selected_product,0)),0)
+        add_cols=st.columns([2,1])
+        with add_cols[0]:
+            add_qty=st.number_input("Quantità da aggiungere",min_value=1,value=1,step=1,key=f"benefits_mobile_add_qty_{code}_{family_key}")
+        with add_cols[1]:
+            st.markdown('<div style="height:28px"></div>',unsafe_allow_html=True)
+            add_clicked=st.button("Aggiungi",key=f"benefits_mobile_add_{code}_{family_key}",use_container_width=True)
+        if add_clicked:
+            updated_qty[selected_product]=selected_current+int(add_qty)
+
+        # Riepilogo mobile: mostra soltanto i prodotti effettivamente aggiunti (> 0).
         mobile_rows=[]
         for _,row in compact.iterrows():
+            product=str(row["Prodotto"]); qty=max(int(updated_qty.get(product,0)),0)
+            if qty<=0: continue
             mobile_rows.append('<div class="benefits-mobile-card">')
-            mobile_rows.append(f'<div class="benefits-mobile-product">{html.escape(str(row["Prodotto"]))}</div>')
-            mobile_rows.append(f'<div class="benefits-mobile-row"><span class="benefits-mobile-label">Quantità</span><span class="benefits-mobile-value">{html.escape(str(row["Quantità"]))}</span></div>')
+            mobile_rows.append(f'<div class="benefits-mobile-product">{html.escape(product)} <span class="benefits-mobile-badge">Q.tà {qty}</span></div>')
             for column in display_columns:
                 if column in ("Prodotto","Quantità"): continue
                 mobile_rows.append(f'<div class="benefits-mobile-row"><span class="benefits-mobile-label">{html.escape(column_labels.get(column,column))}</span><span class="benefits-mobile-value">{html.escape(str(row[column]))}</span></div>')
             mobile_rows.append('</div>')
-        st.markdown('<div class="benefits-mobile-only">'+''.join(mobile_rows)+'</div>',unsafe_allow_html=True)
+        if mobile_rows:
+            st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-summary-title">Riepilogo prodotti aggiunti</div>'+''.join(mobile_rows)+'</div>',unsafe_allow_html=True)
+        else:
+            st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-empty">Nessun prodotto aggiunto.</div></div>',unsafe_allow_html=True)
         if updated_qty!=st.session_state.get(qty_state_key,{}):
             st.session_state[qty_state_key]=updated_qty
             st.rerun()
