@@ -2616,7 +2616,7 @@ def benefits_summary_page(user):
     <style>
     .print-summary-only{display:none;}
     .benefits-title{font-size:28px;line-height:1.15;font-weight:700;color:#17212b;background:#fff;border:1px solid #b9ddeb;border-left:4px solid #67bfdc;border-radius:10px;padding:12px 14px;margin:0 0 8px 0}
-    .benefits-section{font-size:22px;line-height:1.2;font-weight:700;color:#17212b;background:#fff;border:1px solid #d7e7ef;border-left:4px solid #67bfdc;border-radius:9px;padding:9px 12px;margin:16px 0 9px}
+    .benefits-section{font-size:22px;line-height:1.2;font-weight:800;font-style:italic;color:#17212b;background:#fff;border:1px solid #d7e7ef;border-left:4px solid #67bfdc;border-radius:9px;padding:9px 12px;margin:16px 0 9px}
     /* Riepilogo vantaggi: override robusti desktop + mobile */
     div[class*="st-key-benefits_table_"] [role="columnheader"]{background:#dff3fb!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important}
     div[class*="st-key-benefits_table_"] [role="columnheader"] *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
@@ -2645,6 +2645,25 @@ def benefits_summary_page(user):
     .benefits-grid-cell{background:#fff;color:#17212b;border:1px solid #d7e5eb;border-radius:5px;padding:6px 4px;font-size:10px;white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.15;min-height:34px;display:flex;align-items:center}
     div[class*="st-key-benefits_grid_qty_"] input{background:#eef8fc!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #a9d8e9!important;font-size:11px!important;min-height:32px!important;height:32px!important;padding:4px 6px!important}
     div[class*="st-key-benefits_grid_qty_"] button{min-height:30px!important;height:30px!important}
+    .benefits-classic-table{width:100%;border-collapse:collapse;background:#fff;font-size:11px;table-layout:auto}
+    .benefits-classic-table th{background:#0788bd;color:#fff;border:1px solid #ffffff;padding:7px 6px;font-weight:700;line-height:1.08;text-align:left;white-space:normal}
+    .benefits-classic-table td{background:#fff;color:#111;border:1px solid #8ccfe6;padding:5px 6px;line-height:1.12;white-space:nowrap}
+    .benefits-classic-table th:first-child,.benefits-classic-table td:first-child{width:14%;text-align:left}.benefits-classic-table tbody tr:nth-child(even) td{background:#f7f7f7}
+    .benefits-qty-title{color:#087dac;font-size:12px;font-weight:700;margin:8px 0 2px}
+    .benefits-mobile-only{display:none}
+    .benefits-desktop-grid{display:block}
+    .benefits-mobile-card{display:none}
+    .benefits-grid-head{border-radius:0!important;border-color:#cbdde6!important;background:#edf7fb!important;color:#17212b!important}
+    .benefits-grid-cell{border-radius:0!important;border-color:#d7dde3!important}
+    @media(max-width:600px){
+      .benefits-desktop-grid{display:none!important}
+      .benefits-mobile-only{display:block!important}.benefits-mobile-card{display:block!important;background:#fff;border:1px solid #cfe3ec;border-radius:10px;padding:10px 11px;margin:0 0 10px}
+      .benefits-mobile-product{font-size:15px;font-weight:750;color:#087dac;margin-bottom:8px}
+      .benefits-mobile-row{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #edf1f3;padding:6px 0;font-size:13px}
+      .benefits-mobile-label{color:#66727c;font-weight:650}
+      .benefits-mobile-value{color:#17212b;text-align:right;font-weight:600}
+      div[class*="st-key-benefits_mobile_qty_"] input{background:#eef8fc!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    }
     @media(max-width:600px){
       .main .block-container{padding-top:.25rem!important}
       .benefits-title{font-size:21px!important;line-height:1.15!important;padding:9px 11px!important;margin:2px 0 6px!important}
@@ -2905,30 +2924,45 @@ def benefits_summary_page(user):
         display_columns=list(compact.columns)
         column_labels={
             "Prodotto":"Prodotto","Quantità":"Q.tà","Listino":"Listino","Extra sconto":"Extra",
-            "Sconto quantità":"Sc. q.tà","Beneficio omaggio / pz":"Omaggio/pz",
-            "Netto effettivo / pz":"Netto/pz","Super Pre Q1 10%":"Super Q1",
-            "Premio Q1 3%":"Premio Q1","Premio fine anno":"Fine anno",
-            "Netto finale se Q1":"Netto Q1","Super Pre Q2 5%":"Super Q2",
-            "Netto finale se Q2":"Netto Q2","Totale se Q1":"Tot. Q1","Totale se Q2":"Tot. Q2",
+            "Sconto quantità":"Sc. q.tà","Beneficio omaggio / pz":"Omaggio/pz","Netto effettivo / pz":"Netto/pz",
+            "Super Pre Q1 10%":"Super Q1","Premio Q1 3%":"Premio Q1","Premio fine anno":"Fine anno",
+            "Netto finale se Q1":"Netto Q1","Super Pre Q2 5%":"Super Q2","Netto finale se Q2":"Netto Q2",
+            "Totale se Q1":"Tot. Q1","Totale se Q2":"Tot. Q2",
         }
-        widths=[2.7 if c=="Prodotto" else (1.18 if c in ("Netto effettivo / pz","Netto finale se Q1","Netto finale se Q2","Totale se Q1","Totale se Q2") else .92) for c in display_columns]
-        header_cols=st.columns(widths,gap="small")
-        for col_widget,column in zip(header_cols,display_columns):
-            col_widget.markdown(f'<div class="benefits-grid-head">{html.escape(column_labels.get(column,column))}</div>',unsafe_allow_html=True)
+        # Desktop: aspetto da tabella tradizionale, compatto e leggibile.
+        desktop_html=['<div class="benefits-desktop-grid"><table class="benefits-classic-table"><thead><tr>']
+        for column in display_columns:
+            desktop_html.append(f'<th>{html.escape(column_labels.get(column,column))}</th>')
+        desktop_html.append('</tr></thead><tbody>')
+        for _,row in compact.iterrows():
+            desktop_html.append('<tr>')
+            for column in display_columns:
+                desktop_html.append(f'<td>{html.escape(str(row[column]))}</td>')
+            desktop_html.append('</tr>')
+        desktop_html.append('</tbody></table></div>')
+        st.markdown(''.join(desktop_html),unsafe_allow_html=True)
+
+        # Quantità: su desktop controlli compatti sotto la tabella; su mobile diventano parte delle schede prodotto.
         updated_qty={}
+        st.markdown('<div class="benefits-desktop-grid"><div class="benefits-qty-title">Modifica quantità</div></div>',unsafe_allow_html=True)
+        qty_cols=st.columns(min(len(compact),5)) if len(compact)>0 else []
         for row_index,(_,row) in enumerate(compact.iterrows()):
-            row_cols=st.columns(widths,gap="small")
-            for col_widget,column in zip(row_cols,display_columns):
-                if column=="Quantità":
-                    value=max(int(pd.to_numeric(row[column],errors="coerce") or 0),0)
-                    edited_value=col_widget.number_input(
-                        "Q.tà",min_value=0,value=value,step=1,
-                        key=f"benefits_grid_qty_{code}_{family_key}_{row_index}",
-                        label_visibility="collapsed",
-                    )
-                    updated_qty[str(row["Prodotto"])]=int(edited_value)
-                else:
-                    col_widget.markdown(f'<div class="benefits-grid-cell">{html.escape(str(row[column]))}</div>',unsafe_allow_html=True)
+            value=max(int(pd.to_numeric(row["Quantità"],errors="coerce") or 0),0)
+            with qty_cols[row_index%len(qty_cols)]:
+                edited_value=st.number_input(str(row["Prodotto"]),min_value=0,value=value,step=1,key=f"benefits_qty_control_{code}_{family_key}_{row_index}")
+            updated_qty[str(row["Prodotto"])]=int(edited_value)
+
+        # Mobile: una scheda per prodotto, con etichetta accanto ad ogni valore.
+        mobile_rows=[]
+        for _,row in compact.iterrows():
+            mobile_rows.append('<div class="benefits-mobile-card">')
+            mobile_rows.append(f'<div class="benefits-mobile-product">{html.escape(str(row["Prodotto"]))}</div>')
+            mobile_rows.append(f'<div class="benefits-mobile-row"><span class="benefits-mobile-label">Quantità</span><span class="benefits-mobile-value">{html.escape(str(row["Quantità"]))}</span></div>')
+            for column in display_columns:
+                if column in ("Prodotto","Quantità"): continue
+                mobile_rows.append(f'<div class="benefits-mobile-row"><span class="benefits-mobile-label">{html.escape(column_labels.get(column,column))}</span><span class="benefits-mobile-value">{html.escape(str(row[column]))}</span></div>')
+            mobile_rows.append('</div>')
+        st.markdown('<div class="benefits-mobile-only">'+''.join(mobile_rows)+'</div>',unsafe_allow_html=True)
         if updated_qty!=st.session_state.get(qty_state_key,{}):
             st.session_state[qty_state_key]=updated_qty
             st.rerun()
