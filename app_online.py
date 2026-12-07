@@ -2711,12 +2711,11 @@ def benefits_summary_page(user):
             total_products+=qty*net
 
     st.markdown('<div class="benefits-section">Scenario premi al raggiungimento dei target</div>',unsafe_allow_html=True)
-    sc1,sc2,sc3=st.columns(3)
+    sc1,sc2=st.columns(2)
     annual_scenario=sc1.selectbox("Scenario premio annuale HOME + SPLIT",["80% → 1%","90% → 2%","100% → 4%","110% → 5%","120% → 6%"],index=2)
     annual_rate={"80% → 1%":0.01,"90% → 2%":0.02,"100% → 4%":0.04,"110% → 5%":0.05,"120% → 6%":0.06}[annual_scenario]
     include_q1=sc2.checkbox("Includi premio Q1 del 3%",value=True)
     q1_rate=0.03 if include_q1 else 0.0
-    simulated_quantity_discount=sc3.number_input("Sconto quantità simulato EDGE EVO 2.0 (%)",min_value=0.0,max_value=100.0,value=4.0,step=0.5,format="%.2f")
 
     # Premio Super Pre espresso come incidenza media sul valore programmato.
     super_program=load_superpre_values(code)
@@ -2772,35 +2771,26 @@ def benefits_summary_page(user):
             text_value=str(value).replace("€","").replace(".","").replace(",",".").strip()
             try: return float(text_value)
             except: return 0.0
-        # EDGE F e AQUA F: quantità modificabili per singolo modello direttamente nella tabella.
-        if family_key in ("EDGE F","AQUA F"):
-            qty_editor=section_df[["Prodotto","Quantità"]].copy()
-            # Editor personalizzato chiaro: evita il renderer canvas scuro di st.data_editor.
-            qty_editor["Quantità"]=pd.to_numeric(qty_editor["Quantità"],errors="coerce").fillna(0).astype(int)
-            st.markdown('<div class="qty-light-header"><span>Prodotto</span><span>Quantità simulata</span></div>',unsafe_allow_html=True)
-            edited_quantities=[]
-            for row_index,editor_row in qty_editor.reset_index(drop=True).iterrows():
-                product_col,qty_col=st.columns([3,1])
-                with product_col:
-                    st.markdown(f'<div class="qty-light-product">{editor_row["Prodotto"]}</div>',unsafe_allow_html=True)
-                with qty_col:
-                    edited_qty=st.number_input("Quantità simulata",min_value=0,value=int(editor_row["Quantità"]),step=1,key=f"sim_qty_{code}_{family_key}_{row_index}",label_visibility="collapsed")
-                edited_quantities.append(int(edited_qty))
-            qty_editor["Quantità"]=edited_quantities
-            qty_map=dict(zip(qty_editor["Prodotto"],qty_editor["Quantità"]))
-            section_df["Quantità"]=section_df["Prodotto"].map(qty_map).fillna(0).astype(int)
-            total_sim_qty=int(section_df["Quantità"].sum())
-            family_qdisc=edge_quantity_discount(total_sim_qty) if family_key=="EDGE F" else aqua_quantity_discount(total_sim_qty)
-            minimum_qty=total_sim_qty
+        # Quantità modificabili direttamente nella tabella finale per tutte le famiglie.
+        # I valori sono mantenuti in sessione e i calcoli si aggiornano subito dopo la modifica.
+        qty_state_key=f"benefits_qty_{code}_{family_key}"
+        section_df["Quantità"]=pd.to_numeric(section_df["Quantità"],errors="coerce").fillna(0).clip(lower=0).astype(int)
+        initial_qty=dict(zip(section_df["Prodotto"].astype(str),section_df["Quantità"]))
+        if qty_state_key not in st.session_state:
+            st.session_state[qty_state_key]=initial_qty
+        qty_state=st.session_state[qty_state_key]
+        section_df["Quantità"]=section_df["Prodotto"].map(lambda product:max(int(qty_state.get(str(product),initial_qty.get(str(product),0))),0))
+        total_sim_qty=int(section_df["Quantità"].sum())
+        if family_key=="EDGE F":
+            family_qdisc=edge_quantity_discount(total_sim_qty)
+        elif family_key=="AQUA F":
+            family_qdisc=aqua_quantity_discount(total_sim_qty)
+        elif family_key=="EDGE EVO 2.0":
+            family_qdisc=edge_quantity_discount(total_sim_qty)
         else:
-            if family_key=="EDGE EVO 2.0":
-                minimum_qty=edge_evo_qty_for_discount(simulated_quantity_discount)
-                family_qdisc=edge_quantity_discount(minimum_qty)
-            else:
-                minimum_qty={"EZCOOL":1,"CRISTALLO2":1,"NATIVE 2":1}.get(family_key,1)
-                # SPLIT classici (EZCool, Cristallo 2, Native 2) non hanno sconto quantità.
-                family_qdisc=0.0
-            section_df["Quantità"]=minimum_qty
+            # SPLIT classici (EZCool, Cristallo 2, Native 2) non hanno sconto quantità.
+            family_qdisc=0.0
+        minimum_qty=total_sim_qty
         section_df["_qty"] = pd.to_numeric(section_df["Quantità"],errors="coerce").fillna(0)
         def pct_num(value):
             try: return float(str(value).replace("%","").replace(",","."))
@@ -2862,7 +2852,7 @@ def benefits_summary_page(user):
         if family_key in ("EDGE F","EDGE EVO 2.0"):
             st.caption("EDGE F ed EDGE EVO 2.0 non beneficiano del Super Pre. Scenario Q1: premio Q1 3% + premio fine anno selezionato. Scenario Q2: solo premio fine anno selezionato.")
         if family_key=="EDGE EVO 2.0":
-            st.caption(f"Sconto quantità simulato {family_qdisc:.0f}% → quantità minima simulata {minimum_qty} pezzi, secondo le soglie EDGE EVO 2.0.")
+            st.caption(f"Quantità complessiva {total_sim_qty} pezzi · Sconto quantità {family_qdisc:.0f}% secondo le soglie EDGE EVO 2.0.")
         if family_key=="AQUA F":
             st.caption("AQUA F è trattata come HOME: Super Pre 10% se fatturata nel Q1 oppure 5% se fatturata nel Q2, più premio Q1 HOME 3% e premio annuale HOME (100% = 4% nello scenario predefinito).")
         show_extra=extra_discount_allowed(code)
@@ -2879,7 +2869,24 @@ def benefits_summary_page(user):
         if not show_extra and "Extra sconto" in compact.columns:
             compact=compact.drop(columns=["Extra sconto"])
         print_detail_tables.append({"title":section_title,"caption":rate_text,"columns":list(compact.columns),"rows":compact.to_dict("records")})
-        st.dataframe(light_table(compact),use_container_width=True,hide_index=True)
+        editor_key=f"benefits_table_{code}_{family_key}"
+        edited_compact=st.data_editor(
+            light_table(compact),
+            use_container_width=True,
+            hide_index=True,
+            key=editor_key,
+            disabled=[column for column in compact.columns if column!="Quantità"],
+            column_config={
+                "Quantità":st.column_config.NumberColumn(
+                    "Quantità",min_value=0,step=1,format="%d",help="Modifica direttamente la quantità: il riepilogo si aggiorna automaticamente."
+                )
+            },
+        )
+        edited_qty=pd.to_numeric(edited_compact["Quantità"],errors="coerce").fillna(0).clip(lower=0).astype(int)
+        updated_qty=dict(zip(edited_compact["Prodotto"].astype(str),edited_qty))
+        if updated_qty!=st.session_state.get(qty_state_key,{}):
+            st.session_state[qty_state_key]=updated_qty
+            st.rerun()
 
     st.subheader("Riepilogo complessivo")
     r1,r2,r3=st.columns(3)
