@@ -2641,8 +2641,8 @@ def benefits_summary_page(user):
     div[class*="st-key-benefits_table_"] [role="gridcell"],
     div[class*="st-key-benefits_table_"] [role="gridcell"] *{background:#ffffff!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important}
     div[class*="st-key-benefits_table_"] [role="gridcell"] input{background:#eef8fc!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important}
-    .benefits-grid-head{background:#eaf6fb;color:#087dac;border:1px solid #c9e2ec;border-radius:6px;padding:7px 5px;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .benefits-grid-cell{background:#fff;color:#17212b;border:1px solid #d7e5eb;border-radius:5px;padding:7px 5px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:32px}
+    .benefits-grid-head{background:#eaf6fb;color:#087dac;border:1px solid #c9e2ec;border-radius:6px;padding:6px 4px;font-size:10px;font-weight:700;white-space:normal;overflow:visible;line-height:1.15;min-height:38px;display:flex;align-items:center}
+    .benefits-grid-cell{background:#fff;color:#17212b;border:1px solid #d7e5eb;border-radius:5px;padding:6px 4px;font-size:10px;white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.15;min-height:34px;display:flex;align-items:center}
     div[class*="st-key-benefits_grid_qty_"] input{background:#eef8fc!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important;border:1px solid #a9d8e9!important;font-size:11px!important;min-height:32px!important;height:32px!important;padding:4px 6px!important}
     div[class*="st-key-benefits_grid_qty_"] button{min-height:30px!important;height:30px!important}
     @media(max-width:600px){
@@ -2911,7 +2911,7 @@ def benefits_summary_page(user):
             "Netto finale se Q1":"Netto Q1","Super Pre Q2 5%":"Super Q2",
             "Netto finale se Q2":"Netto Q2","Totale se Q1":"Tot. Q1","Totale se Q2":"Tot. Q2",
         }
-        widths=[2.5 if c=="Prodotto" else 1.0 for c in display_columns]
+        widths=[2.7 if c=="Prodotto" else (1.18 if c in ("Netto effettivo / pz","Netto finale se Q1","Netto finale se Q2","Totale se Q1","Totale se Q2") else .92) for c in display_columns]
         header_cols=st.columns(widths,gap="small")
         for col_widget,column in zip(header_cols,display_columns):
             col_widget.markdown(f'<div class="benefits-grid-head">{html.escape(column_labels.get(column,column))}</div>',unsafe_allow_html=True)
