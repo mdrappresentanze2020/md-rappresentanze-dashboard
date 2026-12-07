@@ -2677,16 +2677,17 @@ def benefits_summary_page(user):
     div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] > div{background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important;border:1px solid #8ccfe6!important}
     div[class*="st-key-benefits_mobile_table_form_"]{display:none!important}
     @media(max-width:600px){
-      div[class*="st-key-benefits_desktop_qty_form_"]{display:none!important}
-      div[class*="st-key-benefits_mobile_table_form_"]{display:block!important}
-      div[class*="st-key-benefits_mobile_table_form_"] [data-testid="stForm"]{background:#fff!important;border:1px solid #b9ddeb!important;border-radius:9px!important;padding:10px!important}
-      div[class*="st-key-benefits_mobile_table_form_"] [data-testid="stDataEditor"]{background:#fff!important;color:#17212b!important}
       .mobile-benefits-head{display:grid;grid-template-columns:2.2fr .8fr 1.05fr 1.05fr 1.05fr;background:#eaf6fb;color:#087dac;border:1px solid #b9ddeb;border-radius:7px 7px 0 0;font-size:10px;font-weight:750;padding:6px 4px;gap:4px}
       .mobile-benefits-cell{background:#fff;color:#17212b;border-bottom:1px solid #dce8ed;padding:9px 3px;font-size:10px;min-height:38px;display:flex;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .mobile-benefits-cell.product{font-weight:650;white-space:normal}
       div[class*="st-key-benefits_mobile_qty_"] [data-baseweb="select"] > div{background:#fff!important;background-color:#fff!important;border:1px solid #8ccfe6!important;color:#087dac!important;min-height:36px!important}
       div[class*="st-key-benefits_mobile_qty_"] [data-baseweb="select"] *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
       div[class*="st-key-benefits_mobile_table_form_"] [data-testid="stFormSubmitButton"]{margin-top:10px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"]{display:none!important}
+      div[class*="st-key-benefits_mobile_table_form_"]{display:block!important}
+      div[class*="st-key-benefits_mobile_table_form_"] [data-testid="stForm"]{background:#fff!important;border:1px solid #b9ddeb!important;border-radius:9px!important;padding:10px!important}
+      div[class*="st-key-benefits_mobile_table_form_"] [data-testid="stDataEditor"]{background:#fff!important;color:#17212b!important}
+      div[class*="st-key-benefits_mobile_table_form_"] [data-testid="stFormSubmitButton"]{margin-top:8px!important}
       .benefits-desktop-grid{display:none!important}
       div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] > div{background:#fff!important;background-color:#fff!important;color:#17212b!important;border:1px solid #a9d8e9!important}
       div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
@@ -2996,7 +2997,7 @@ def benefits_summary_page(user):
                 desktop_html.append(f'<td>{html.escape(str(row[column]))}</td>')
             desktop_html.append('</tr>')
         desktop_html.append('</tbody></table></div>')
-        # La tabella dettagliata desktop non viene mostrata: il riepilogo utile è già presente sopra.
+        # Desktop: tabella dettagliata nascosta; restano riepiloghi e modifica quantità già approvati.
 
         # Desktop: modifica multipla con conferma unica.
         updated_qty=dict(st.session_state.get(qty_state_key,{}))
@@ -3019,8 +3020,7 @@ def benefits_summary_page(user):
                 st.session_state[qty_state_key]=updated_qty
                 st.rerun()
 
-        # Mobile: tabella chiara con quantità selezionabile da menu a tendina.
-        # Tutti i menu sono dentro un solo form: cambiarli non ricarica la pagina.
+        # Mobile: tabella chiara, quantità selezionabile direttamente per ogni prodotto.
         mobile_rows_df=compact.copy()
         mobile_rows_df["Quantità"]=mobile_rows_df["Prodotto"].astype(str).map(lambda p:max(int(updated_qty.get(p,0)),0))
         with st.form(key=f"benefits_mobile_table_form_{code}_{family_key}",clear_on_submit=False):
@@ -3033,11 +3033,7 @@ def benefits_summary_page(user):
                 row_cols=st.columns([2.2,.8,1.05,1.05,1.05],gap="small")
                 row_cols[0].markdown(f'<div class="mobile-benefits-cell product">{html.escape(product)}</div>',unsafe_allow_html=True)
                 with row_cols[1]:
-                    mobile_pending[product]=st.selectbox(
-                        "Q.tà",qty_options,index=min(current,100),
-                        key=f"benefits_mobile_qty_{code}_{family_key}_{row_index}",
-                        label_visibility="collapsed",
-                    )
+                    mobile_pending[product]=st.selectbox("Q.tà",qty_options,index=min(current,100),key=f"benefits_mobile_qty_{code}_{family_key}_{row_index}",label_visibility="collapsed")
                 row_cols[2].markdown(f'<div class="mobile-benefits-cell">{html.escape(str(row["Netto effettivo / pz"]))}</div>',unsafe_allow_html=True)
                 row_cols[3].markdown(f'<div class="mobile-benefits-cell">{html.escape(str(row["Netto finale se Q1"]))}</div>',unsafe_allow_html=True)
                 row_cols[4].markdown(f'<div class="mobile-benefits-cell">{html.escape(str(row["Totale se Q1"]))}</div>',unsafe_allow_html=True)
