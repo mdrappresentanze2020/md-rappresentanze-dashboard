@@ -2650,7 +2650,12 @@ def benefits_summary_page(user):
     .benefits-classic-table td{background:#fff;color:#111;border:1px solid #8ccfe6;padding:5px 6px;line-height:1.12;white-space:nowrap}
     .benefits-classic-table th:first-child,.benefits-classic-table td:first-child{width:14%;text-align:left}.benefits-classic-table tbody tr:nth-child(even) td{background:#f7f7f7}
     .benefits-qty-title{color:#087dac;font-size:12px;font-weight:700;margin:8px 0 2px}
-    div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border:1px solid #087dac!important;font-weight:700!important}
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stForm"]{background:#fff!important;border:1px solid #cfe3ec!important;border-radius:10px!important;padding:14px 16px 12px!important;box-shadow:none!important}
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] label,div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] label *{color:#17212b!important;-webkit-text-fill-color:#17212b!important;font-weight:650!important}
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] input{background:#fff!important;background-color:#fff!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important;border-color:#a9d8e9!important}
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] button{background:#eaf6fb!important;background-color:#eaf6fb!important;color:#087dac!important;border-color:#a9d8e9!important}
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stNumberInput"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border:1px solid #087dac!important;border-radius:7px!important;font-weight:700!important;min-height:42px!important}
     div[class*="st-key-benefits_desktop_form_"] [data-testid="stFormSubmitButton"] button *{color:#fff!important;-webkit-text-fill-color:#fff!important}
     .benefits-mobile-only{display:none}
     div[class*="st-key-benefits_mobile_product_"],div[class*="st-key-benefits_mobile_add_qty_"],div[class*="st-key-benefits_mobile_add_"]{display:none}
@@ -2965,18 +2970,25 @@ def benefits_summary_page(user):
         # I campi sono raccolti in un form, così la pagina non si ricarica a ogni modifica.
         updated_qty=dict(st.session_state.get(qty_state_key,{}))
         st.markdown('<div class="benefits-desktop-grid"><div class="benefits-qty-title">Modifica quantità</div></div>',unsafe_allow_html=True)
+        original_qty={}
         with st.form(key=f"benefits_desktop_form_{code}_{family_key}",clear_on_submit=False):
             qty_cols=st.columns(min(len(compact),5)) if len(compact)>0 else []
             pending_qty={}
             for row_index,(_,row) in enumerate(compact.iterrows()):
                 product=str(row["Prodotto"])
                 value=max(int(pd.to_numeric(updated_qty.get(product,row["Quantità"]),errors="coerce") or 0),0)
+                original_qty[product]=value
                 with qty_cols[row_index%len(qty_cols)]:
                     pending_qty[product]=st.number_input(product,min_value=0,value=value,step=1,key=f"benefits_qty_control_{code}_{family_key}_{row_index}")
-            confirm_qty=st.form_submit_button("Conferma e aggiorna",use_container_width=True)
+            confirm_qty=st.form_submit_button("Conferma modifiche",use_container_width=True)
         if confirm_qty:
-            updated_qty={product:int(value) for product,value in pending_qty.items()}
-            st.session_state[qty_state_key]=updated_qty
+            changed_qty={product:int(value) for product,value in pending_qty.items() if int(value)!=int(original_qty.get(product,0))}
+            if changed_qty:
+                updated_qty.update(changed_qty)
+                st.session_state[qty_state_key]=updated_qty
+                st.success(f"Aggiornate {len(changed_qty)} quantità.")
+            else:
+                st.info("Nessuna quantità modificata.")
 
         st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-picker-title">Seleziona o modifica prodotto</div></div>',unsafe_allow_html=True)
         product_options=compact["Prodotto"].astype(str).tolist()
