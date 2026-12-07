@@ -2626,6 +2626,14 @@ def benefits_summary_page(user):
     div[class*="st-key-benefits_summary_pdf"] button,div[class*="st-key-benefits_summary_pdf"] a{background:#087dac!important;background-color:#087dac!important;border-color:#087dac!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
     div[class*="st-key-benefits_summary_pdf"] button *,div[class*="st-key-benefits_summary_pdf"] a *{color:#fff!important;-webkit-text-fill-color:#fff!important}
     div[class*="st-key-benefits_summary_pdf"] button:hover,div[class*="st-key-benefits_summary_pdf"] a:hover{background:#066b93!important;background-color:#066b93!important;border-color:#066b93!important}
+    /* Riepilogo vantaggi: tabella chiara e compatta */
+    div[class*="st-key-benefits_table_"]{font-size:11px!important}
+    div[class*="st-key-benefits_table_"] [data-testid="stDataEditor"] *{
+      --gdg-bg-cell:#ffffff!important;--gdg-bg-header:#eaf6fb!important;--gdg-bg-header-hovered:#dff1f8!important;
+      --gdg-bg-header-has-focus:#dff1f8!important;--gdg-text-dark:#17212b!important;--gdg-text-medium:#334155!important;
+      --gdg-border-color:#cbdde6!important;--gdg-horizontal-border-color:#d7e5eb!important;
+    }
+    div[class*="st-key-benefits_table_"] [data-testid="stDataEditor"]{background:#fff!important;color:#17212b!important}
     @media(max-width:600px){
       .main .block-container{padding-top:.25rem!important}
       .benefits-title{font-size:21px!important;line-height:1.15!important;padding:9px 11px!important;margin:2px 0 6px!important}
@@ -2886,13 +2894,25 @@ def benefits_summary_page(user):
             light_table(compact),
             use_container_width=True,
             hide_index=True,
-            height=max(180,42*(len(compact)+1)+18),
+            height=max(150,36*(len(compact)+1)+12),
             key=editor_key,
             disabled=[column for column in compact.columns if column!="Quantità"],
             column_config={
-                "Quantità":st.column_config.NumberColumn(
-                    "Quantità",min_value=0,step=1,format="%d",help="Modifica direttamente la quantità: il riepilogo si aggiorna automaticamente."
-                )
+                "Prodotto":st.column_config.TextColumn("Prodotto",width="medium"),
+                "Quantità":st.column_config.NumberColumn("Q.tà",min_value=0,step=1,format="%d",width="small",help="Modifica direttamente la quantità: il riepilogo si aggiorna automaticamente."),
+                "Listino":st.column_config.TextColumn("Listino",width="small"),
+                "Extra sconto":st.column_config.TextColumn("Extra",width="small"),
+                "Sconto quantità":st.column_config.TextColumn("Sc. q.tà",width="small"),
+                "Beneficio omaggio / pz":st.column_config.TextColumn("Omaggio/pz",width="small"),
+                "Netto effettivo / pz":st.column_config.TextColumn("Netto/pz",width="small"),
+                "Super Pre Q1 10%":st.column_config.TextColumn("Super Q1",width="small"),
+                "Premio Q1 3%":st.column_config.TextColumn("Premio Q1",width="small"),
+                "Premio fine anno":st.column_config.TextColumn("Fine anno",width="small"),
+                "Netto finale se Q1":st.column_config.TextColumn("Netto Q1",width="small"),
+                "Super Pre Q2 5%":st.column_config.TextColumn("Super Q2",width="small"),
+                "Netto finale se Q2":st.column_config.TextColumn("Netto Q2",width="small"),
+                "Totale se Q1":st.column_config.TextColumn("Tot. Q1",width="small"),
+                "Totale se Q2":st.column_config.TextColumn("Tot. Q2",width="small"),
             },
         )
         edited_qty=pd.to_numeric(edited_compact["Quantità"],errors="coerce").fillna(0).clip(lower=0).astype(int)
