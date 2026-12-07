@@ -2997,7 +2997,8 @@ def benefits_summary_page(user):
                 desktop_html.append(f'<td>{html.escape(str(row[column]))}</td>')
             desktop_html.append('</tr>')
         desktop_html.append('</tbody></table></div>')
-        # Desktop invariato rispetto alla v48: nascondiamo soltanto la tabella dettagliata duplicata.
+        # Desktop: mostra la tabella riepilogativa completa; su mobile viene nascosta dal CSS dedicato.
+        st.markdown(''.join(desktop_html),unsafe_allow_html=True)
 
         # Desktop: modifica multipla con conferma unica.
         updated_qty=dict(st.session_state.get(qty_state_key,{}))
