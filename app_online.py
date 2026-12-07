@@ -2659,6 +2659,13 @@ def benefits_summary_page(user):
     @media(max-width:600px){
       .benefits-desktop-grid{display:none!important}
       div[class*="st-key-benefits_mobile_product_"],div[class*="st-key-benefits_mobile_add_qty_"],div[class*="st-key-benefits_mobile_add_"]{display:block!important}
+      div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] > div{background:#fff!important;background-color:#fff!important;color:#17212b!important;border:1px solid #a9d8e9!important}
+      div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
+      div[class*="st-key-benefits_mobile_add_qty_"] input{background:#fff!important;background-color:#fff!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important;border-color:#a9d8e9!important}
+      div[class*="st-key-benefits_mobile_add_qty_"] button{background:#eaf6fb!important;background-color:#eaf6fb!important;color:#087dac!important;border-color:#a9d8e9!important}
+      div[class*="st-key-benefits_mobile_add_qty_"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+      div[class*="st-key-benefits_mobile_add_"] button{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border:1px solid #087dac!important}
+      div[class*="st-key-benefits_mobile_add_"] button *{color:#fff!important;-webkit-text-fill-color:#fff!important}
       .benefits-mobile-only{display:block!important}.benefits-mobile-card{display:block!important;background:#fff;border:1px solid #cfe3ec;border-radius:10px;padding:10px 11px;margin:0 0 10px}
       .benefits-mobile-product{font-size:15px;font-weight:750;color:#087dac;margin-bottom:8px}
       .benefits-mobile-badge{float:right;background:#e7f5fb;color:#087dac;border:1px solid #b9ddeb;border-radius:16px;padding:2px 8px;font-size:12px}
@@ -2971,19 +2978,52 @@ def benefits_summary_page(user):
         if add_clicked:
             updated_qty[selected_product]=selected_current+int(add_qty)
 
-        # Riepilogo mobile: mostra soltanto i prodotti effettivamente aggiunti (> 0).
+        # Riepilogo mobile della categoria: ricalcola subito i vantaggi sui prodotti selezionati.
+        mobile_calc=section_df.copy()
+        mobile_calc["Quantità"]=mobile_calc["Prodotto"].astype(str).map(lambda p:max(int(updated_qty.get(p,0)),0))
+        mobile_calc["_qty"]=pd.to_numeric(mobile_calc["Quantità"],errors="coerce").fillna(0)
+        mobile_total_qty=int(mobile_calc["_qty"].sum())
+        if family_key=="EDGE F": mobile_qdisc=edge_quantity_discount(mobile_total_qty)
+        elif family_key=="AQUA F": mobile_qdisc=aqua_quantity_discount(mobile_total_qty)
+        elif family_key=="EDGE EVO 2.0": mobile_qdisc=edge_quantity_discount(mobile_total_qty)
+        else: mobile_qdisc=0.0
+        mobile_calc["_netto_before_gift"]=mobile_calc.apply(lambda r:(r["_listino"]*(1-r["_extra"]/100)*(.40 if family_key in ("EDGE F","AQUA F") else 1.0)*(1-mobile_qdisc/100)),axis=1)
+        mobile_edge_gifts=mobile_total_qty//5 if family_key=="EDGE F" else 0
+        mobile_aqua_gifts=mobile_total_qty//11 if family_key=="AQUA F" else 0
+        if family_key=="EDGE F":
+            mobile_extra=float(mobile_calc["_extra"].iloc[0]) if len(mobile_calc) else 0.0
+            mobile_gift_unit=6443.0*.40*(1-mobile_extra/100)*(1-mobile_qdisc/100)
+            mobile_gift_share=(mobile_gift_unit*mobile_edge_gifts/mobile_total_qty) if mobile_total_qty>0 else 0.0
+        elif family_key=="AQUA F":
+            mobile_active=mobile_calc[mobile_calc["_qty"]>0]
+            mobile_gift_unit=float(mobile_active["_netto_before_gift"].min()) if not mobile_active.empty else 0.0
+            mobile_gift_share=(mobile_gift_unit*mobile_aqua_gifts/mobile_total_qty) if mobile_total_qty>0 else 0.0
+        else: mobile_gift_share=0.0
+        mobile_calc["_netto_pre"]=mobile_calc["_netto_before_gift"].map(lambda v:max(v-mobile_gift_share,0))
+        mobile_calc["Sconto quantità"]=f"{mobile_qdisc:.2f}%".replace(".",",")
+        mobile_calc["Beneficio omaggio / pz"]=euro(mobile_gift_share)
+        mobile_calc["Netto effettivo / pz"]=mobile_calc["_netto_pre"].map(euro)
+        mobile_calc["Super Pre Q1 10%"]=mobile_calc["_netto_pre"].map(lambda v:euro(v*super_q1))
+        mobile_calc["Premio Q1 3%"]=mobile_calc["_netto_pre"].map(lambda v:euro(v*q1_rate))
+        mobile_calc["Premio fine anno"]=mobile_calc["_netto_pre"].map(lambda v:euro(v*annual_rate))
+        mobile_calc["Netto finale se Q1"]=mobile_calc["_netto_pre"].map(lambda v:euro(max(v*(1-q1_scenario_rate),0)))
+        mobile_calc["Super Pre Q2 5%"]=mobile_calc["_netto_pre"].map(lambda v:euro(v*super_q2))
+        mobile_calc["Netto finale se Q2"]=mobile_calc["_netto_pre"].map(lambda v:euro(max(v*(1-q2_scenario_rate),0)))
+        mobile_calc["Totale se Q1"]=mobile_calc.apply(lambda r:euro(max(r["_netto_pre"]*(1-q1_scenario_rate),0)*r["_qty"]),axis=1)
+        mobile_calc["Totale se Q2"]=mobile_calc.apply(lambda r:euro(max(r["_netto_pre"]*(1-q2_scenario_rate),0)*r["_qty"]),axis=1)
         mobile_rows=[]
-        for _,row in compact.iterrows():
-            product=str(row["Prodotto"]); qty=max(int(updated_qty.get(product,0)),0)
+        mobile_display_columns=[c for c in display_columns if c in mobile_calc.columns]
+        for _,row in mobile_calc.iterrows():
+            product=str(row["Prodotto"]); qty=max(int(row["Quantità"]),0)
             if qty<=0: continue
             mobile_rows.append('<div class="benefits-mobile-card">')
             mobile_rows.append(f'<div class="benefits-mobile-product">{html.escape(product)} <span class="benefits-mobile-badge">Q.tà {qty}</span></div>')
-            for column in display_columns:
+            for column in mobile_display_columns:
                 if column in ("Prodotto","Quantità"): continue
                 mobile_rows.append(f'<div class="benefits-mobile-row"><span class="benefits-mobile-label">{html.escape(column_labels.get(column,column))}</span><span class="benefits-mobile-value">{html.escape(str(row[column]))}</span></div>')
             mobile_rows.append('</div>')
         if mobile_rows:
-            st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-summary-title">Riepilogo prodotti aggiunti</div>'+''.join(mobile_rows)+'</div>',unsafe_allow_html=True)
+            st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-summary-title">Riepilogo vantaggi prodotti selezionati</div>'+''.join(mobile_rows)+'</div>',unsafe_allow_html=True)
         else:
             st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-empty">Nessun prodotto aggiunto.</div></div>',unsafe_allow_html=True)
         if updated_qty!=st.session_state.get(qty_state_key,{}):
