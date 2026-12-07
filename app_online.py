@@ -2650,16 +2650,16 @@ def benefits_summary_page(user):
     .benefits-classic-table td{background:#fff;color:#111;border:1px solid #8ccfe6;padding:5px 6px;line-height:1.12;white-space:nowrap}
     .benefits-classic-table th:first-child,.benefits-classic-table td:first-child{width:14%;text-align:left}.benefits-classic-table tbody tr:nth-child(even) td{background:#f7f7f7}
     .benefits-qty-title{color:#087dac;font-size:12px;font-weight:700;margin:8px 0 2px}
-    div[class*="st-key-benefits_qty_form_"] [data-testid="stForm"]{background:#fff!important;border:1px solid #cfe3ec!important;border-radius:10px!important;padding:14px 16px 12px!important;box-shadow:none!important}
-    div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] label,div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] label *{color:#17212b!important;-webkit-text-fill-color:#17212b!important;font-weight:650!important}
-    div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] input{background:#fff!important;background-color:#fff!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important;border-color:#a9d8e9!important}
-    div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] button{background:#eaf6fb!important;background-color:#eaf6fb!important;color:#087dac!important;border-color:#a9d8e9!important}
-    div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
-    div[class*="st-key-benefits_qty_form_"] [data-testid="stFormSubmitButton"] button{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border:1px solid #087dac!important;border-radius:7px!important;font-weight:700!important;min-height:42px!important}
-    div[class*="st-key-benefits_qty_form_"] [data-baseweb="input"],div[class*="st-key-benefits_qty_form_"] [data-baseweb="input"] > div{background:#fff!important;background-color:#fff!important;border-color:#a9d8e9!important}
-    div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] button{background:#eaf6fb!important;background-color:#eaf6fb!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important}
-    div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] svg{fill:#087dac!important;color:#087dac!important}
-    div[class*="st-key-benefits_qty_form_"] [data-testid="stFormSubmitButton"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stForm"]{background:#fff!important;border:1px solid #cfe3ec!important;border-radius:10px!important;padding:14px 16px 12px!important;box-shadow:none!important}
+    div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] label,div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] label *{color:#17212b!important;-webkit-text-fill-color:#17212b!important;font-weight:650!important}
+    div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] input{background:#fff!important;background-color:#fff!important;color:#17212b!important;-webkit-text-fill-color:#17212b!important;border-color:#a9d8e9!important}
+    div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] button{background:#eaf6fb!important;background-color:#eaf6fb!important;color:#087dac!important;border-color:#a9d8e9!important}
+    div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stFormSubmitButton"] button{background:#087dac!important;background-color:#087dac!important;color:#fff!important;border:1px solid #087dac!important;border-radius:7px!important;font-weight:700!important;min-height:42px!important}
+    div[class*="st-key-benefits_desktop_qty_form_"] [data-baseweb="input"],div[class*="st-key-benefits_desktop_qty_form_"] [data-baseweb="input"] > div{background:#fff!important;background-color:#fff!important;border-color:#a9d8e9!important}
+    div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] button{background:#eaf6fb!important;background-color:#eaf6fb!important;color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+    div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] svg{fill:#087dac!important;color:#087dac!important}
+    div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stFormSubmitButton"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
     .benefits-inline-ok{background:#eef8fc;color:#087dac;border:1px solid #b9ddeb;border-radius:7px;padding:7px 10px;margin:7px 0;font-size:12px;font-weight:700}
     .benefits-mobile-only{display:none}
     .benefits-desktop-grid{display:block}
@@ -2671,11 +2671,17 @@ def benefits_summary_page(user):
     [data-testid="stSelectbox"] [data-baseweb="select"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
     [data-testid="stSelectbox"] [data-baseweb="select"] svg{color:#087dac!important;fill:#087dac!important}
     [data-testid="stCheckbox"] input:checked + div{background:#087dac!important;border-color:#087dac!important}
-    div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] div[data-baseweb="input"]{background:#ffffff!important;background-color:#ffffff!important;border:1px solid #8ccfe6!important}
-    div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] button{background:#dff3fb!important;background-color:#dff3fb!important;color:#087dac!important;border:0!important}
-    div[class*="st-key-benefits_qty_form_"] [data-testid="stFormSubmitButton"] button{background:#087dac!important;background-color:#087dac!important;color:#ffffff!important;border-color:#087dac!important}
+    div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] div[data-baseweb="input"]{background:#ffffff!important;background-color:#ffffff!important;border:1px solid #8ccfe6!important}
+    div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] button{background:#dff3fb!important;background-color:#dff3fb!important;color:#087dac!important;border:0!important}
+    div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stFormSubmitButton"] button{background:#087dac!important;background-color:#087dac!important;color:#ffffff!important;border-color:#087dac!important}
     div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] > div{background:#ffffff!important;background-color:#ffffff!important;color:#17212b!important;border:1px solid #8ccfe6!important}
+    div[class*="st-key-benefits_mobile_table_form_"]{display:none!important}
     @media(max-width:600px){
+      div[class*="st-key-benefits_desktop_qty_form_"]{display:none!important}
+      div[class*="st-key-benefits_mobile_table_form_"]{display:block!important}
+      div[class*="st-key-benefits_mobile_table_form_"] [data-testid="stForm"]{background:#fff!important;border:1px solid #b9ddeb!important;border-radius:9px!important;padding:10px!important}
+      div[class*="st-key-benefits_mobile_table_form_"] [data-testid="stDataEditor"]{background:#fff!important;color:#17212b!important}
+      div[class*="st-key-benefits_mobile_table_form_"] [data-testid="stFormSubmitButton"]{margin-top:8px!important}
       .benefits-desktop-grid{display:none!important}
       div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] > div{background:#fff!important;background-color:#fff!important;color:#17212b!important;border:1px solid #a9d8e9!important}
       div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
@@ -2695,14 +2701,14 @@ def benefits_summary_page(user):
       .benefits-mobile-table{border-collapse:collapse;min-width:690px;width:100%;font-size:11px;background:#fff}
       .benefits-mobile-table th{background:#0788bd;color:#fff;padding:6px 5px;border:1px solid #fff;white-space:nowrap;text-align:left}
       .benefits-mobile-table td{background:#fff;color:#17212b;padding:6px 5px;border:1px solid #cfe3ec;white-space:nowrap}
-      div[class*="st-key-benefits_qty_form_"] [data-testid="stForm"]{background:#fff!important;border:1px solid #b9ddeb!important;border-radius:9px!important;padding:10px!important}
-      div[class*="st-key-benefits_qty_form_"] [data-testid="stHorizontalBlock"]{display:grid!important;grid-template-columns:1fr!important;gap:4px!important}
-      div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"]{margin-bottom:4px!important}
-      div[class*="st-key-benefits_qty_form_"]{display:block!important}
-      div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] input{pointer-events:auto!important;opacity:1!important}
-      div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] button{pointer-events:auto!important;opacity:1!important}
-      div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] label{font-size:13px!important;margin-bottom:2px!important}
-      div[class*="st-key-benefits_qty_form_"] [data-testid="stFormSubmitButton"]{margin-top:8px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stForm"]{background:#fff!important;border:1px solid #b9ddeb!important;border-radius:9px!important;padding:10px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stHorizontalBlock"]{display:grid!important;grid-template-columns:1fr!important;gap:4px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"]{margin-bottom:4px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"]{display:block!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] input{pointer-events:auto!important;opacity:1!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] button{pointer-events:auto!important;opacity:1!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] label{font-size:13px!important;margin-bottom:2px!important}
+      div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stFormSubmitButton"]{margin-top:8px!important}
       div[class*="st-key-benefits_qty_control_"]{display:none!important}
       .benefits-mobile-row{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #edf1f3;padding:6px 0;font-size:13px}
       .benefits-mobile-label{color:#66727c;font-weight:650}
@@ -2987,13 +2993,11 @@ def benefits_summary_page(user):
         desktop_html.append('</tbody></table></div>')
         st.markdown(''.join(desktop_html),unsafe_allow_html=True)
 
-        # Quantità per categoria: un unico form, nessun ricaricamento mentre si compilano i campi.
-        # Su desktop i controlli restano sotto la tabella; su mobile diventano la tabella quantità principale.
+        # Desktop: modifica multipla con conferma unica.
         updated_qty=dict(st.session_state.get(qty_state_key,{}))
         original_qty={}
-        with st.form(key=f"benefits_qty_form_{code}_{family_key}",clear_on_submit=False):
-            st.markdown('<div class="benefits-desktop-grid"><div class="benefits-qty-title">Modifica quantità</div></div>',unsafe_allow_html=True)
-            st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-summary-title">Quantità prodotti</div></div>',unsafe_allow_html=True)
+        with st.form(key=f"benefits_desktop_qty_form_{code}_{family_key}",clear_on_submit=False):
+            st.markdown('<div class="benefits-qty-title">Modifica quantità</div>',unsafe_allow_html=True)
             qty_cols=st.columns(min(len(compact),5)) if len(compact)>0 else []
             pending_qty={}
             for row_index,(_,row) in enumerate(compact.iterrows()):
@@ -3001,21 +3005,46 @@ def benefits_summary_page(user):
                 value=max(int(pd.to_numeric(updated_qty.get(product,row["Quantità"]),errors="coerce") or 0),0)
                 original_qty[product]=value
                 with qty_cols[row_index%len(qty_cols)]:
-                    pending_qty[product]=st.number_input(product,min_value=0,value=value,step=1,key=f"benefits_qty_control_{code}_{family_key}_{row_index}")
-            st.markdown('<div class="benefits-mobile-only benefits-mobile-form-preview"><div class="benefits-mobile-summary-title">Riepilogo quantità da confermare</div></div>',unsafe_allow_html=True)
-            preview_rows=['<div class="benefits-mobile-only"><div class="benefits-mobile-table-wrap"><table class="benefits-mobile-table"><thead><tr><th>Prodotto</th><th>Q.tà attuale</th></tr></thead><tbody>']
-            for product,value in original_qty.items():
-                preview_rows.append(f'<tr><td>{html.escape(product)}</td><td>{int(value)}</td></tr>')
-            preview_rows.append('</tbody></table></div></div>')
-            st.markdown(''.join(preview_rows),unsafe_allow_html=True)
-            confirm_qty=st.form_submit_button("Conferma modifiche",use_container_width=True)
-        if confirm_qty:
+                    pending_qty[product]=st.number_input(product,min_value=0,value=value,step=1,key=f"benefits_desktop_qty_{code}_{family_key}_{row_index}")
+            desktop_confirm=st.form_submit_button("Conferma modifiche",use_container_width=True)
+        if desktop_confirm:
             changed_qty={product:int(value) for product,value in pending_qty.items() if int(value)!=int(original_qty.get(product,0))}
             if changed_qty:
                 updated_qty.update(changed_qty)
                 st.session_state[qty_state_key]=updated_qty
-                # Il submit avviene dopo il calcolo della tabella: un solo rerun applica
-                # subito i nuovi valori, evitando di premere Conferma una seconda volta.
+                st.rerun()
+
+        # Mobile: quantità modificabile direttamente nella tabella; un solo comando sotto la tabella.
+        mobile_editor_df=compact.copy()
+        mobile_editor_df["Quantità"]=mobile_editor_df["Prodotto"].astype(str).map(lambda p:max(int(updated_qty.get(p,0)),0))
+        mobile_editor_df=mobile_editor_df[["Prodotto","Quantità","Netto effettivo / pz","Netto finale se Q1","Netto finale se Q2","Totale se Q1","Totale se Q2"]]
+        with st.form(key=f"benefits_mobile_table_form_{code}_{family_key}",clear_on_submit=False):
+            st.markdown('<div class="benefits-mobile-summary-title">Riepilogo vantaggi categoria</div>',unsafe_allow_html=True)
+            edited_mobile=st.data_editor(
+                mobile_editor_df,
+                use_container_width=True,
+                hide_index=True,
+                key=f"benefits_mobile_editor_{code}_{family_key}",
+                disabled=[c for c in mobile_editor_df.columns if c!="Quantità"],
+                column_config={
+                    "Prodotto":st.column_config.TextColumn("Prodotto",width="medium"),
+                    "Quantità":st.column_config.NumberColumn("Q.tà",min_value=0,step=1,format="%d",width="small"),
+                    "Netto effettivo / pz":st.column_config.TextColumn("Netto/pz",width="small"),
+                    "Netto finale se Q1":st.column_config.TextColumn("Netto Q1",width="small"),
+                    "Netto finale se Q2":st.column_config.TextColumn("Netto Q2",width="small"),
+                    "Totale se Q1":st.column_config.TextColumn("Tot. Q1",width="small"),
+                    "Totale se Q2":st.column_config.TextColumn("Tot. Q2",width="small"),
+                },
+                height=max(180,35*(len(mobile_editor_df)+1)+10),
+            )
+            mobile_confirm=st.form_submit_button("Conferma modifiche",use_container_width=True)
+        if mobile_confirm:
+            edited_qty=pd.to_numeric(edited_mobile["Quantità"],errors="coerce").fillna(0).clip(lower=0).astype(int)
+            new_mobile_qty=dict(zip(edited_mobile["Prodotto"].astype(str),edited_qty))
+            changed_mobile={p:q for p,q in new_mobile_qty.items() if q!=int(updated_qty.get(p,0))}
+            if changed_mobile:
+                updated_qty.update(changed_mobile)
+                st.session_state[qty_state_key]=updated_qty
                 st.rerun()
 
         # Riepilogo mobile della categoria: ricalcola subito i vantaggi sui prodotti selezionati.
@@ -3051,18 +3080,6 @@ def benefits_summary_page(user):
         mobile_calc["Netto finale se Q2"]=mobile_calc["_netto_pre"].map(lambda v:euro(max(v*(1-q2_scenario_rate),0)))
         mobile_calc["Totale se Q1"]=mobile_calc.apply(lambda r:euro(max(r["_netto_pre"]*(1-q1_scenario_rate),0)*r["_qty"]),axis=1)
         mobile_calc["Totale se Q2"]=mobile_calc.apply(lambda r:euro(max(r["_netto_pre"]*(1-q2_scenario_rate),0)*r["_qty"]),axis=1)
-        mobile_selected=mobile_calc.copy()
-        if not mobile_selected.empty:
-            mobile_table=['<div class="benefits-mobile-only"><div class="benefits-mobile-summary-title">Riepilogo vantaggi categoria</div><div class="benefits-mobile-table-wrap"><table class="benefits-mobile-table"><thead><tr><th>Prodotto</th><th>Q.tà</th><th>Netto/pz</th><th>Netto Q1</th><th>Netto Q2</th><th>Tot. Q1</th><th>Tot. Q2</th></tr></thead><tbody>']
-            for _,row in mobile_selected.iterrows():
-                mobile_table.append('<tr>')
-                for value in [row["Prodotto"],int(row["Quantità"]),row["Netto effettivo / pz"],row["Netto finale se Q1"],row["Netto finale se Q2"],row["Totale se Q1"],row["Totale se Q2"]]:
-                    mobile_table.append(f'<td>{html.escape(str(value))}</td>')
-                mobile_table.append('</tr>')
-            mobile_table.append('</tbody></table></div></div>')
-            st.markdown(''.join(mobile_table),unsafe_allow_html=True)
-        else:
-            st.markdown('<div class="benefits-mobile-only"><div class="benefits-mobile-empty">Nessun prodotto aggiunto.</div></div>',unsafe_allow_html=True)
 
     st.subheader("Riepilogo complessivo")
     r1,r2,r3=st.columns(3)
@@ -5885,11 +5902,11 @@ if not st.session_state.user:
     div[data-testid="stForm"] button{background:#087dac!important;border-color:#087dac!important;width:100%!important;font-weight:800!important}
     
 /* === OVERRIDE FINALE RIEPILOGO VANTAGGI === */
-div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] button{background:#dff3fb!important;background-color:#dff3fb!important;color:#087dac!important;border-color:#b9ddeb!important}
-div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
-div[class*="st-key-benefits_qty_form_"] [data-testid="stNumberInput"] svg{color:#087dac!important;fill:#087dac!important}
-div[class*="st-key-benefits_qty_form_"] [data-testid="stFormSubmitButton"] button{background:#dff3fb!important;background-color:#dff3fb!important;color:#087dac!important;border-color:#8ccfe6!important}
-div[class*="st-key-benefits_qty_form_"] [data-testid="stFormSubmitButton"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] button{background:#dff3fb!important;background-color:#dff3fb!important;color:#087dac!important;border-color:#b9ddeb!important}
+div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
+div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stNumberInput"] svg{color:#087dac!important;fill:#087dac!important}
+div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stFormSubmitButton"] button{background:#dff3fb!important;background-color:#dff3fb!important;color:#087dac!important;border-color:#8ccfe6!important}
+div[class*="st-key-benefits_desktop_qty_form_"] [data-testid="stFormSubmitButton"] button *{color:#087dac!important;-webkit-text-fill-color:#087dac!important}
 div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] > div{background:#fff!important;background-color:#fff!important;color:#17212b!important;border-color:#8ccfe6!important}
 div[class*="st-key-benefits_mobile_product_"] [data-baseweb="select"] *{color:#17212b!important;-webkit-text-fill-color:#17212b!important}
 @media(max-width:600px){
