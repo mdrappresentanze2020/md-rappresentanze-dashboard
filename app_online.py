@@ -743,9 +743,16 @@ def parse_product_turnover_excel(file_obj):
     out=out[mask].copy()
     for c in dims:
         out=out[~out[c].str.casefold().isin(total_words)]
-    # Se il report contiene il dettaglio Grandezza, usa le righe di dettaglio per evitare doppi conteggi dei subtotali.
-    if out["Grandezza"].ne("").any():
-        detail=out[out["Grandezza"].ne("")].copy()
+    # Usa esclusivamente le righe di dettaglio prodotto originali.
+    # Importante: il forward-fill serve solo per visualizzare le dimensioni, non per trasformare
+    # righe di subtotale/totale Excel in righe prodotto. Per questo il filtro usa la Grandezza
+    # originale prima del ffill.
+    raw_grandezza=(df[columns["grandezza"]].fillna("").astype(str).str.strip() if columns["grandezza"] is not None else pd.Series("",index=df.index))
+    if raw_grandezza.ne("").any():
+        detail_mask=raw_grandezza.ne("")
+        # Esclude esplicitamente eventuali etichette Totale presenti nella colonna di dettaglio.
+        detail_mask=detail_mask & ~raw_grandezza.str.casefold().isin(total_words)
+        detail=out.loc[detail_mask.reindex(out.index,fill_value=False)].copy()
         if not detail.empty: out=detail
     out=out.reset_index(drop=True)
     if out.empty: raise ValueError("Il file non contiene righe prodotto valorizzate.")
@@ -919,6 +926,7 @@ def product_turnover_page(user):
         st.error(f"Errore nella lettura del file pubblicato: {exc}"); return
     st.caption(f"Ultimo aggiornamento: {format_portal_datetime_mobile(record['updated_at'])} · File: {record['filename']}")
     k1,k2,k3=st.columns(3)
+    # Il totale viene calcolato una sola volta come somma delle sole righe prodotto.
     k1.metric("Fatturato prodotti",euro(data["Fatturato"].sum()))
     k2.metric("Quantità totale",f"{data['Quantità'].sum():,.0f}".replace(",","."))
     k3.metric("Famiglie prodotto",data["Famiglia Prodotto"].nunique())
