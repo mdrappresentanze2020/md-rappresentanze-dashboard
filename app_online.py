@@ -5474,9 +5474,9 @@ def commercial_agreement_documents_panel(user):
     st.divider()
 
 def commercial_agreements_hub(user):
-    commercial_agreement_documents_panel(user)
     st.title("Accordi commerciali")
     agreements={
+        "Gestione documenti":("documents",None),
         "Promo EDGE e AQUA":("addendum","promo"),
         "EDGE EVO 2.0":("addendum","evo"),
         "Super Pre Split e Aqua F":("superpre",None),
@@ -5488,11 +5488,15 @@ def commercial_agreements_hub(user):
     if choice not in agreements:choice="Promo EDGE e AQUA"
     st.caption(f"Accordo selezionato: {choice}")
     kind,section=agreements[choice]
-    if kind=="addendum":addendum_page(user,section)
+    if kind=="documents": commercial_agreement_documents_panel(user)
+    elif kind=="addendum":addendum_page(user,section)
     elif kind=="superpre":superpre_page(user)
     elif kind=="bilico":bilico_page(user)
     elif kind=="native":native_page(user)
     else:commercial_agreement_page(user)
+
+    if kind=="documents":
+        return
 
     # Il PDF viene proposto solo dopo tutti i campi/quantità della pagina.
     pdf_code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
@@ -6104,6 +6108,12 @@ with st.sidebar:
     for group_name,group_pages in menu_groups.items():
         with st.expander(group_name,expanded=False):
             if group_name=="Accordi commerciali":
+                st.caption("DOCUMENTI")
+                if st.button("Gestione documenti",key="open_agreement_documents",use_container_width=True):
+                    st.session_state["sidebar_agreement_choice"]="Gestione documenti"
+                    st.session_state["sidebar_selected_page"]="Accordi commerciali"
+                    st.rerun()
+                st.caption("ACCORDI E SIMULAZIONI")
                 agreement_options=[
                     "Promo EDGE e AQUA","EDGE EVO 2.0","Super Pre Split e Aqua F",
                     "Sconto Bilico 2027","NATIVE 2","Accordo Commerciale 2027",
