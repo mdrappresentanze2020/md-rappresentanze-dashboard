@@ -707,6 +707,7 @@ def parse_product_turnover_excel(file_obj):
         "famiglia":["famiglia prodotto","famiglia"],
         "serie":["serie"],
         "grandezza":["grandezza","taglia","size"],
+        "articolo":["articolo","codice articolo","article"],
         "fatturato":["fatturato ac","fatturato"],
         "quantita":["quantità ac (no-acc)","quantita ac (no-acc)","quantità ac","quantita ac","quantità","quantita"],
     }
@@ -729,7 +730,7 @@ def parse_product_turnover_excel(file_obj):
         return None
     columns={k:find_col(v, k in ("catalogo","famiglia","fatturato","quantita")) for k,v in required_groups.items()}
     out=pd.DataFrame()
-    for key,label in [("catalogo","Catalogo"),("famiglia","Famiglia Prodotto"),("serie","Serie"),("grandezza","Grandezza")]:
+    for key,label in [("catalogo","Catalogo"),("famiglia","Famiglia Prodotto"),("serie","Serie"),("grandezza","Grandezza"),("articolo","Articolo")]:
         out[label]=df[columns[key]] if columns[key] is not None else ""
     out["Fatturato"]=pd.to_numeric(df[columns["fatturato"]],errors="coerce").fillna(0.0)
     out["Quantità"]=pd.to_numeric(df[columns["quantita"]],errors="coerce").fillna(0.0)
@@ -743,17 +744,15 @@ def parse_product_turnover_excel(file_obj):
     out=out[mask].copy()
     for c in dims:
         out=out[~out[c].str.casefold().isin(total_words)]
-    # Usa esclusivamente le righe di dettaglio prodotto originali.
-    # Importante: il forward-fill serve solo per visualizzare le dimensioni, non per trasformare
-    # righe di subtotale/totale Excel in righe prodotto. Per questo il filtro usa la Grandezza
-    # originale prima del ffill.
-    raw_grandezza=(df[columns["grandezza"]].fillna("").astype(str).str.strip() if columns["grandezza"] is not None else pd.Series("",index=df.index))
-    if raw_grandezza.ne("").any():
-        detail_mask=raw_grandezza.ne("")
-        # Esclude esplicitamente eventuali etichette Totale presenti nella colonna di dettaglio.
-        detail_mask=detail_mask & ~raw_grandezza.str.casefold().isin(total_words)
-        detail=out.loc[detail_mask.reindex(out.index,fill_value=False)].copy()
-        if not detail.empty: out=detail
+    # Il file è gerarchico: le righe con Articolo="Total" sono aggregati di catalogo,
+    # famiglia, serie o grandezza. Si considerano esclusivamente le righe articolo reali.
+    raw_articolo=(df[columns["articolo"]].fillna("").astype(str).str.strip() if columns.get("articolo") is not None else pd.Series("",index=df.index))
+    article_mask=raw_articolo.ne("") & ~raw_articolo.str.casefold().isin(total_words)
+    # Ambito richiesto: soltanto prodotti dei cataloghi Home, Fancoil e Split.
+    catalog_mask=out["Catalogo"].str.casefold().isin({"home","fancoil","split"})
+    out=out.loc[article_mask.reindex(out.index,fill_value=False) & catalog_mask].copy()
+    if out.empty:
+        raise ValueError("Nessuna riga articolo trovata nei cataloghi Home, Fancoil e Split.")
     out=out.reset_index(drop=True)
     if out.empty: raise ValueError("Il file non contiene righe prodotto valorizzate.")
     # Individuazione codice cliente in tutte le celle del file.
@@ -776,24 +775,11 @@ PRODUCT_FAMILY_FILTERS = [
 ]
 
 def filter_product_families(data):
-    out=data.copy()
-    cols=[c for c in ["Famiglia Prodotto","Serie"] if c in out.columns]
-    if not cols: return out.iloc[0:0].copy()
-    text=out[cols].fillna("").astype(str).agg(" | ".join,axis=1).str.upper().str.replace("–","-",regex=False).str.replace("—","-",regex=False)
-    # Specific filters first; generic SPLIT is intentionally limited so it does not swallow unrelated families.
-    exact_patterns=[
-        r"\bEDGE\b(?!\s*R[- ]?290)",
-        r"EDGE\s*R[- ]?290",
-        r"\bAQUA\b",
-        r"\bMONO\s*SPLIT\b|\bMONOSPLIT\b",
-        r"\bMULTI\s*SPLIT\b|\bMULTISPLIT\b",
-        r"LIGHT\s+COMMERCIAL\s+SPLIT\s+DX",
-        r"IDU\s+SPLIT\s+DX",
-        r"(^|[ |_-])SPLIT($|[ |_-])",
-    ]
-    mask=pd.Series(False,index=out.index)
-    for pat in exact_patterns: mask=mask|text.str.contains(pat,regex=True,na=False)
-    return out[mask].copy().reset_index(drop=True)
+    # Il perimetro del Fatturato Prodotti è definito dal catalogo: Home, Fancoil e Split.
+    if data.empty or "Catalogo" not in data.columns:
+        return data.iloc[0:0].copy()
+    mask=data["Catalogo"].fillna("").astype(str).str.strip().str.casefold().isin({"home","fancoil","split"})
+    return data[mask].copy().reset_index(drop=True)
 
 def build_product_turnover_table_pdf(df, title, customer_name, catalog_filter="Tutti", family_filter="Tutte"):
     try:
