@@ -5047,11 +5047,15 @@ def commercial_news_page(user):
             st.caption(f"Destinatari: {target_text}")
             with st.expander("Modifica News",expanded=False):
                 edit_title=st.text_input("Titolo",value=row["title"],key=f"edit_news_title_{row['id']}")
+                news_categories=["Evento","Nuovo prodotto","Promozione","Comunicazione","Formazione"]
+                current_category=row.get("category") or "Comunicazione"
+                if current_category not in news_categories: news_categories.append(current_category)
+                edit_category=st.selectbox("Tipo / Categoria",news_categories,index=news_categories.index(current_category),key=f"edit_news_category_{row['id']}")
                 edit_body=st.text_area("Testo",value=row["body"],key=f"edit_news_body_{row['id']}")
                 edit_featured=st.checkbox("In evidenza",value=bool(row.get("is_featured")),key=f"edit_news_featured_{row['id']}")
                 if st.button("Salva modifiche",type="primary",key=f"save_news_{row['id']}"):
                     with db_connection().session as session:
-                        session.execute(text("UPDATE commercial_news SET title=:t,body=:b,is_featured=:f,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"t":edit_title.strip(),"b":edit_body.strip(),"f":edit_featured,"id":row["id"]})
+                        session.execute(text("UPDATE commercial_news SET title=:t,category=:c,body=:b,is_featured=:f,updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{"t":edit_title.strip(),"c":edit_category,"b":edit_body.strip(),"f":edit_featured,"id":row["id"]})
                         session.commit()
                     st.success("News aggiornata."); st.rerun()
             if st.button("Elimina",key=f"delete_news_{row['id']}"):
