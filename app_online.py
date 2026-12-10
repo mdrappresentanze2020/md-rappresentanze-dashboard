@@ -5045,7 +5045,7 @@ def commercial_news_page(user):
                     book_labels={int(c["id"]):f"{c['last_name']} {c['first_name']} - {CLIENTS.get(c.get('customer_code'),{}).get('name',c.get('customer_code') or 'Senza cliente')} - {c['email']}" for c in address_book}
                     book_by_id={int(c["id"]):c for c in address_book}
                     extra_contact_ids=st.multiselect("Aggiungi destinatari dalla rubrica",options=list(book_labels.keys()),format_func=lambda x:book_labels[x],key=f"event_book_recipients_{row['id']}")
-                    with st.expander("Invia comunicazione successiva dell'evento",expanded=False):
+                    with st.expander("Invia comunicazione successiva della News",expanded=False):
                         mail_subject=st.text_input("Oggetto",value=f"Aggiornamento evento - {row['title']}",key=f"event_mail_subject_{row['id']}")
                         mail_message=st.text_area("Testo della mail",value=f"Buongiorno,\n\ncon la presente inviamo un aggiornamento relativo all'evento {row['title']}.\n\n",height=220,key=f"event_mail_body_{row['id']}")
                         st.caption("Puoi utilizzare questa funzione più volte per aggiornamenti, variazioni e promemoria. Gli indirizzi vengono inviati in CCN.")
@@ -5072,7 +5072,7 @@ def commercial_news_page(user):
                             st.dataframe(history_df,use_container_width=True,hide_index=True)
                         else:
                             st.caption("Nessuna comunicazione successiva ancora inviata per questo evento.")
-                    with st.expander(f"Rubrica contatti eventi ({len(address_book)})",expanded=False):
+                    with st.expander(f"Rubrica contatti ({len(address_book)})",expanded=False):
                         if address_book:
                             contacts_df=pd.DataFrame(address_book).rename(columns={"customer_code":"Codice cliente","first_name":"Nome","last_name":"Cognome","email":"Email"})
                             st.dataframe(contacts_df[["Nome","Cognome","Email","Codice cliente"]],use_container_width=True,hide_index=True)
@@ -5080,6 +5080,45 @@ def commercial_news_page(user):
                             st.caption("La rubrica si compilerà automaticamente inserendo i partecipanti agli eventi.")
             except Exception as exc:
                 st.error(f"Impossibile caricare i partecipanti: {exc}")
+        if is_portal_admin and row.get("category")!="Evento":
+            try:
+                with db_connection().session as session:
+                    address_book=session.execute(text("SELECT id,customer_code,first_name,last_name,email FROM commercial_event_contacts ORDER BY last_name,first_name,email")).mappings().all()
+                    mail_history=session.execute(text("SELECT subject,recipient_count,sent_at,provider_message_id FROM commercial_event_mail_history WHERE news_id=:n ORDER BY sent_at DESC"),{"n":row["id"]}).mappings().all()
+                book_labels={int(c["id"]):f"{c['last_name']} {c['first_name']} - {CLIENTS.get(c.get('customer_code'),{}).get('name',c.get('customer_code') or 'Senza cliente')} - {c['email']}" for c in address_book}
+                book_by_id={int(c["id"]):c for c in address_book}
+                with st.expander("Invia comunicazione successiva della News",expanded=False):
+                    selected_contact_ids=st.multiselect("Destinatari dalla rubrica",options=list(book_labels.keys()),format_func=lambda x:book_labels[x],key=f"news_book_recipients_{row['id']}")
+                    mail_subject=st.text_input("Oggetto",value=f"Aggiornamento - {row['title']}",key=f"news_mail_subject_{row['id']}")
+                    mail_message=st.text_area("Testo della mail",value=f"Buongiorno,\n\ncon la presente inviamo un aggiornamento relativo a {row['title']}.\n\n",height=220,key=f"news_mail_body_{row['id']}")
+                    st.caption("La funzione è disponibile per Evento, Promozione, Nuovo prodotto, Comunicazione e Formazione. Gli indirizzi vengono inviati in CCN.")
+                    if st.button("Invia comunicazione ai destinatari selezionati",type="primary",key=f"send_news_mail_{row['id']}"):
+                        selected_emails=sorted(set(str(book_by_id[i]["email"]).strip().lower() for i in selected_contact_ids if i in book_by_id and str(book_by_id[i]["email"]).strip()))
+                        if not selected_emails:
+                            st.error("Seleziona almeno un destinatario dalla rubrica.")
+                        elif not mail_subject.strip() or not mail_message.strip():
+                            st.error("Inserisci oggetto e testo della comunicazione.")
+                        else:
+                            sent,result=send_event_confirmation_resend(row["title"],selected_emails,mail_subject,mail_message)
+                            if sent:
+                                with db_connection().session as session:
+                                    session.execute(text("""INSERT INTO commercial_event_mail_history(news_id,subject,message,recipients,recipient_count,provider_message_id,sent_by)
+                                        VALUES(:n,:s,:m,:r,:c,:p,:u)"""),{"n":row["id"],"s":mail_subject.strip(),"m":mail_message.strip(),"r":"; ".join(selected_emails),"c":len(selected_emails),"p":str(result),"u":user.get("username","")})
+                                    session.commit()
+                                st.success(f"Comunicazione inviata a {len(selected_emails)} destinatari. ID invio: {result}"); st.rerun()
+                            else: st.error(f"Invio non riuscito: {result}")
+                with st.expander(f"Storico comunicazioni ({len(mail_history)})",expanded=False):
+                    if mail_history:
+                        history_df=pd.DataFrame(mail_history).rename(columns={"subject":"Oggetto","recipient_count":"Destinatari","sent_at":"Data invio","provider_message_id":"ID invio"})
+                        st.dataframe(history_df,use_container_width=True,hide_index=True)
+                    else: st.caption("Nessuna comunicazione successiva ancora inviata per questa News.")
+                with st.expander(f"Rubrica contatti ({len(address_book)})",expanded=False):
+                    if address_book:
+                        contacts_df=pd.DataFrame(address_book).rename(columns={"customer_code":"Codice cliente","first_name":"Nome","last_name":"Cognome","email":"Email"})
+                        st.dataframe(contacts_df[["Nome","Cognome","Email","Codice cliente"]],use_container_width=True,hide_index=True)
+                    else: st.caption("La rubrica si compilerà automaticamente con i contatti inseriti negli eventi.")
+            except Exception as exc:
+                st.error(f"Impossibile caricare rubrica o storico comunicazioni: {exc}")
         if is_portal_admin:
             target=row.get("target_customer") or "ALL"
             target_text="Tutti gli Admin clienti" if target=="ALL" else f"Cliente {target}"
