@@ -4920,7 +4920,7 @@ def commercial_news_page(user):
             with db_connection().session as session:
                 extra_attachments=session.execute(text("SELECT id,filename,content FROM commercial_news_attachments WHERE news_id=:news_id ORDER BY id"),{"news_id":row["id"]}).mappings().all()
             for attachment_index,attachment in enumerate(extra_attachments,start=2):
-                st.download_button(f"Scarica PDF allegato {attachment_index}",data=bytes(attachment["content"]),file_name=attachment["filename"],mime="application/pdf",key=f"news_pdf_{row['id']}_{attachment['id']}")
+                st.download_button(f"Scarica documento {attachment_index}",data=bytes(attachment["content"]),file_name=attachment["filename"],mime="application/octet-stream",key=f"news_document_{row['id']}_{attachment['id']}")
         except Exception as attachment_error:
             st.warning(f"Impossibile caricare gli allegati aggiuntivi: {attachment_error}")
         if not is_portal_admin and row.get("category")=="Evento":
@@ -5075,7 +5075,10 @@ def commercial_news_page(user):
                     with st.expander(f"Rubrica contatti ({len(address_book)})",expanded=False):
                         if address_book:
                             contacts_df=pd.DataFrame(address_book).rename(columns={"customer_code":"Codice cliente","first_name":"Nome","last_name":"Cognome","email":"Email"})
-                            st.dataframe(contacts_df[["Nome","Cognome","Email","Codice cliente"]],use_container_width=True,hide_index=True)
+                            contacts_export=contacts_df[["Nome","Cognome","Email","Codice cliente"]].copy()
+                            st.dataframe(contacts_export,use_container_width=True,hide_index=True)
+                            contacts_csv=contacts_export.to_csv(index=False,sep=";",encoding="utf-8-sig").encode("utf-8-sig")
+                            st.download_button("Esporta rubrica in CSV",data=contacts_csv,file_name="rubrica_contatti_news.csv",mime="text/csv",key=f"export_contacts_csv_{row['id']}",use_container_width=True)
                         else:
                             st.caption("La rubrica si compilerà automaticamente inserendo i partecipanti agli eventi.")
             except Exception as exc:
@@ -5115,7 +5118,10 @@ def commercial_news_page(user):
                 with st.expander(f"Rubrica contatti ({len(address_book)})",expanded=False):
                     if address_book:
                         contacts_df=pd.DataFrame(address_book).rename(columns={"customer_code":"Codice cliente","first_name":"Nome","last_name":"Cognome","email":"Email"})
-                        st.dataframe(contacts_df[["Nome","Cognome","Email","Codice cliente"]],use_container_width=True,hide_index=True)
+                        contacts_export=contacts_df[["Nome","Cognome","Email","Codice cliente"]].copy()
+                        st.dataframe(contacts_export,use_container_width=True,hide_index=True)
+                        contacts_csv=contacts_export.to_csv(index=False,sep=";",encoding="utf-8-sig").encode("utf-8-sig")
+                        st.download_button("Esporta rubrica in CSV",data=contacts_csv,file_name="rubrica_contatti_news.csv",mime="text/csv",key=f"export_contacts_csv_{row['id']}",use_container_width=True)
                     else: st.caption("La rubrica si compilerà automaticamente con i contatti inseriti negli eventi.")
             except Exception as exc:
                 st.error(f"Impossibile caricare rubrica o storico comunicazioni: {exc}")
@@ -5123,6 +5129,26 @@ def commercial_news_page(user):
             target=row.get("target_customer") or "ALL"
             target_text="Tutti gli Admin clienti" if target=="ALL" else f"Cliente {target}"
             st.caption(f"Destinatari: {target_text}")
+            with st.expander("Gestisci documenti della News",expanded=False):
+                new_documents=st.file_uploader("Aggiungi altri documenti",type=["pdf","doc","docx","xls","xlsx","csv","txt","png","jpg","jpeg"],accept_multiple_files=True,key=f"add_news_documents_{row['id']}")
+                if st.button("Carica documenti selezionati",disabled=not new_documents,key=f"save_news_documents_{row['id']}",use_container_width=True):
+                    with db_connection().session as session:
+                        for document in new_documents:
+                            session.execute(text("INSERT INTO commercial_news_attachments(news_id,filename,content) VALUES(:news_id,:filename,:content)"),{"news_id":row["id"],"filename":document.name,"content":document.getvalue()})
+                        session.commit()
+                    st.success(f"Caricati {len(new_documents)} documenti."); st.rerun()
+                with db_connection().session as session:
+                    managed_documents=session.execute(text("SELECT id,filename,content FROM commercial_news_attachments WHERE news_id=:news_id ORDER BY id"),{"news_id":row["id"]}).mappings().all()
+                if managed_documents:
+                    for managed_document in managed_documents:
+                        c_doc1,c_doc2=st.columns([4,1])
+                        c_doc1.download_button(managed_document["filename"],data=bytes(managed_document["content"]),file_name=managed_document["filename"],mime="application/octet-stream",key=f"admin_news_document_download_{managed_document['id']}",use_container_width=True)
+                        if c_doc2.button("Elimina",key=f"admin_news_document_delete_{managed_document['id']}"):
+                            with db_connection().session as session:
+                                session.execute(text("DELETE FROM commercial_news_attachments WHERE id=:id AND news_id=:news_id"),{"id":managed_document["id"],"news_id":row["id"]})
+                                session.commit()
+                            st.rerun()
+                else: st.caption("Nessun documento aggiuntivo presente.")
             with st.expander("Modifica News",expanded=False):
                 edit_title=st.text_input("Titolo",value=row["title"],key=f"edit_news_title_{row['id']}")
                 news_categories=["Evento","Nuovo prodotto","Promozione","Comunicazione","Formazione"]
