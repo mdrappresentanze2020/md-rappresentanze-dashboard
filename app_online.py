@@ -4769,6 +4769,15 @@ def ensure_commercial_news_table():
                 id SERIAL PRIMARY KEY,news_id INTEGER NOT NULL,filename TEXT NOT NULL,content BYTEA NOT NULL,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
             session.execute(text("""CREATE TABLE IF NOT EXISTS commercial_event_participants(
                 id SERIAL PRIMARY KEY,news_id INTEGER NOT NULL,customer_code TEXT NOT NULL,first_name TEXT NOT NULL,last_name TEXT NOT NULL,email TEXT NOT NULL,intolerances TEXT,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
+            session.execute(text("""CREATE TABLE IF NOT EXISTS commercial_event_contacts(
+                id SERIAL PRIMARY KEY,customer_code TEXT,first_name TEXT NOT NULL,last_name TEXT NOT NULL,email TEXT NOT NULL UNIQUE,notes TEXT,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
+            session.execute(text("""CREATE TABLE IF NOT EXISTS commercial_event_mail_history(
+                id SERIAL PRIMARY KEY,news_id INTEGER NOT NULL,subject TEXT NOT NULL,message TEXT NOT NULL,recipients TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,provider_message_id TEXT,sent_by TEXT,sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
+            session.execute(text("""INSERT INTO commercial_event_contacts(customer_code,first_name,last_name,email,notes)
+                SELECT DISTINCT ON (LOWER(TRIM(email))) customer_code,first_name,last_name,LOWER(TRIM(email)),intolerances
+                FROM commercial_event_participants WHERE TRIM(COALESCE(email,''))<>''
+                ORDER BY LOWER(TRIM(email)),created_at DESC
+                ON CONFLICT (email) DO UPDATE SET customer_code=EXCLUDED.customer_code,first_name=EXCLUDED.first_name,last_name=EXCLUDED.last_name,notes=EXCLUDED.notes,updated_at=CURRENT_TIMESTAMP"""))
             session.execute(text("""CREATE TABLE IF NOT EXISTS customer_appointment_requests(
                 id SERIAL PRIMARY KEY,customer_code TEXT NOT NULL,title TEXT NOT NULL,proposed_at TIMESTAMP NOT NULL,duration_minutes INTEGER NOT NULL DEFAULT 60,notes TEXT,status TEXT NOT NULL DEFAULT 'Proposto',customer_proposed_at TIMESTAMP NULL,customer_notes TEXT,created_by TEXT,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
             session.execute(text("ALTER TABLE customer_appointment_requests ADD COLUMN IF NOT EXISTS admin_confirmed BOOLEAN NOT NULL DEFAULT FALSE"))
@@ -5028,17 +5037,47 @@ def commercial_news_page(user):
                     with pd.ExcelWriter(excel_buffer,engine="openpyxl") as writer:export_participants.to_excel(writer,index=False,sheet_name="Partecipanti")
                     st.download_button("Esporta partecipanti in Excel",data=excel_buffer.getvalue(),file_name=f"partecipanti_{re.sub(r'[^A-Za-z0-9_-]+','_',row['title']).strip('_')}.xlsx",mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key=f"export_participants_{row['id']}")
                     labels={int(p["ID"]):f"{p['Cognome']} {p['Nome']} - {p['Cliente']} - {p['Email']}" for p in participant_rows}
-                    selected_ids=st.multiselect("Destinatari della conferma",options=list(labels.keys()),default=list(labels.keys()),format_func=lambda x:labels[x],key=f"event_mail_recipients_{row['id']}")
-                    with st.expander("Prepara email massiva di conferma",expanded=False):
-                        mail_subject=st.text_input("Oggetto",value=f"Conferma partecipazione - {row['title']}",key=f"event_mail_subject_{row['id']}")
-                        default_message=f"Buongiorno,\n\nconfermiamo la registrazione all'evento {row['title']}.\n\nGrazie per aver aderito all'iniziativa.\n\nNei prossimi giorni seguiranno eventuali ulteriori informazioni relative all'organizzazione dell'evento."
-                        mail_message=st.text_area("Testo della mail",value=default_message,height=220,key=f"event_mail_body_{row['id']}")
-                        st.caption("Gli indirizzi saranno inseriti in CCN. La firma con Maurizio D'Alessandro e il logo MD viene aggiunta automaticamente.")
-                        if st.button("Invia conferma ai partecipanti selezionati",type="primary",key=f"send_event_mail_{row['id']}"):
-                            selected_emails=[p["Email"] for p in participant_rows if int(p["ID"]) in selected_ids]
-                            sent,result=send_event_confirmation_resend(row["title"],selected_emails,mail_subject,mail_message)
-                            if sent:st.success(f"Email di conferma inviata a {len(set(selected_emails))} destinatari. ID invio: {result}")
-                            else:st.error(f"Invio non riuscito: {result}")
+                    participant_by_id={int(p["ID"]):p for p in participant_rows}
+                    selected_ids=st.multiselect("Partecipanti destinatari",options=list(labels.keys()),default=list(labels.keys()),format_func=lambda x:labels[x],key=f"event_mail_recipients_{row['id']}")
+                    with db_connection().session as session:
+                        address_book=session.execute(text("SELECT id,customer_code,first_name,last_name,email FROM commercial_event_contacts ORDER BY last_name,first_name,email")).mappings().all()
+                        mail_history=session.execute(text("SELECT subject,recipient_count,sent_at,provider_message_id FROM commercial_event_mail_history WHERE news_id=:n ORDER BY sent_at DESC"),{"n":row["id"]}).mappings().all()
+                    book_labels={int(c["id"]):f"{c['last_name']} {c['first_name']} - {CLIENTS.get(c.get('customer_code'),{}).get('name',c.get('customer_code') or 'Senza cliente')} - {c['email']}" for c in address_book}
+                    book_by_id={int(c["id"]):c for c in address_book}
+                    extra_contact_ids=st.multiselect("Aggiungi destinatari dalla rubrica",options=list(book_labels.keys()),format_func=lambda x:book_labels[x],key=f"event_book_recipients_{row['id']}")
+                    with st.expander("Invia comunicazione successiva dell'evento",expanded=False):
+                        mail_subject=st.text_input("Oggetto",value=f"Aggiornamento evento - {row['title']}",key=f"event_mail_subject_{row['id']}")
+                        mail_message=st.text_area("Testo della mail",value=f"Buongiorno,\n\ncon la presente inviamo un aggiornamento relativo all'evento {row['title']}.\n\n",height=220,key=f"event_mail_body_{row['id']}")
+                        st.caption("Puoi utilizzare questa funzione più volte per aggiornamenti, variazioni e promemoria. Gli indirizzi vengono inviati in CCN.")
+                        if st.button("Invia comunicazione ai destinatari selezionati",type="primary",key=f"send_event_mail_{row['id']}"):
+                            selected_emails=[participant_by_id[i]["Email"] for i in selected_ids if i in participant_by_id]
+                            selected_emails += [book_by_id[i]["email"] for i in extra_contact_ids if i in book_by_id]
+                            selected_emails=sorted(set(str(e).strip().lower() for e in selected_emails if str(e).strip()))
+                            if not selected_emails:
+                                st.error("Seleziona almeno un destinatario.")
+                            elif not mail_subject.strip() or not mail_message.strip():
+                                st.error("Inserisci oggetto e testo della comunicazione.")
+                            else:
+                                sent,result=send_event_confirmation_resend(row["title"],selected_emails,mail_subject,mail_message)
+                                if sent:
+                                    with db_connection().session as session:
+                                        session.execute(text("""INSERT INTO commercial_event_mail_history(news_id,subject,message,recipients,recipient_count,provider_message_id,sent_by)
+                                            VALUES(:n,:s,:m,:r,:c,:p,:u)"""),{"n":row["id"],"s":mail_subject.strip(),"m":mail_message.strip(),"r":"; ".join(selected_emails),"c":len(selected_emails),"p":str(result),"u":user.get("username","")})
+                                        session.commit()
+                                    st.success(f"Comunicazione inviata a {len(selected_emails)} destinatari. ID invio: {result}"); st.rerun()
+                                else: st.error(f"Invio non riuscito: {result}")
+                    with st.expander(f"Storico comunicazioni ({len(mail_history)})",expanded=False):
+                        if mail_history:
+                            history_df=pd.DataFrame(mail_history).rename(columns={"subject":"Oggetto","recipient_count":"Destinatari","sent_at":"Data invio","provider_message_id":"ID invio"})
+                            st.dataframe(history_df,use_container_width=True,hide_index=True)
+                        else:
+                            st.caption("Nessuna comunicazione successiva ancora inviata per questo evento.")
+                    with st.expander(f"Rubrica contatti eventi ({len(address_book)})",expanded=False):
+                        if address_book:
+                            contacts_df=pd.DataFrame(address_book).rename(columns={"customer_code":"Codice cliente","first_name":"Nome","last_name":"Cognome","email":"Email"})
+                            st.dataframe(contacts_df[["Nome","Cognome","Email","Codice cliente"]],use_container_width=True,hide_index=True)
+                        else:
+                            st.caption("La rubrica si compilerà automaticamente inserendo i partecipanti agli eventi.")
             except Exception as exc:
                 st.error(f"Impossibile caricare i partecipanti: {exc}")
         if is_portal_admin:
