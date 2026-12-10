@@ -4920,7 +4920,49 @@ def commercial_news_page(user):
                         participant_rows.append({"ID":p["id"],"Cliente":customer_name,"Codice cliente":p["customer_code"],"Nome":p["first_name"],"Cognome":p["last_name"],"Email":p["email"],"Intolleranze":p.get("intolerances") or "","Data iscrizione":p.get("created_at")})
                     participants_df=pd.DataFrame(participant_rows)
                     st.metric("Totale partecipanti",len(participants_df))
-                    st.dataframe(light_table(participants_df.drop(columns=["ID"])),use_container_width=True,hide_index=True)
+                    st.caption("Modifica direttamente le celle. Seleziona Elimina per rimuovere una riga, quindi premi Salva modifiche partecipanti.")
+                    editable_df=participants_df.copy()
+                    editable_df["Elimina"]=False
+                    edited_participants=st.data_editor(
+                        editable_df,
+                        use_container_width=True,
+                        hide_index=True,
+                        disabled=["ID","Data iscrizione"],
+                        column_config={
+                            "ID":None,
+                            "Cliente":st.column_config.TextColumn("Cliente"),
+                            "Codice cliente":st.column_config.TextColumn("Codice cliente"),
+                            "Nome":st.column_config.TextColumn("Nome",required=True),
+                            "Cognome":st.column_config.TextColumn("Cognome",required=True),
+                            "Email":st.column_config.TextColumn("Email",required=True),
+                            "Intolleranze":st.column_config.TextColumn("Intolleranze"),
+                            "Data iscrizione":st.column_config.DatetimeColumn("Data iscrizione",format="DD/MM/YYYY HH:mm",disabled=True),
+                            "Elimina":st.column_config.CheckboxColumn("Elimina"),
+                        },
+                        key=f"edit_participants_{row['id']}"
+                    )
+                    if st.button("Salva modifiche partecipanti",type="primary",use_container_width=True,key=f"save_participants_{row['id']}"):
+                        errors=[]
+                        with db_connection().session as session:
+                            for _,edited in edited_participants.iterrows():
+                                participant_id=int(edited["ID"])
+                                if bool(edited.get("Elimina",False)):
+                                    session.execute(text("DELETE FROM commercial_event_participants WHERE id=:id AND news_id=:n"),{"id":participant_id,"n":row["id"]})
+                                    continue
+                                first=str(edited.get("Nome") or "").strip(); last=str(edited.get("Cognome") or "").strip(); email_value=str(edited.get("Email") or "").strip()
+                                if not first or not last or not email_value:
+                                    errors.append(f"Riga {participant_id}: nome, cognome ed email sono obbligatori.")
+                                    continue
+                                customer_code_value=str(edited.get("Codice cliente") or "").strip()
+                                session.execute(text("""UPDATE commercial_event_participants SET customer_code=:c,first_name=:f,last_name=:l,email=:e,intolerances=:i WHERE id=:id AND news_id=:n"""),{"c":customer_code_value,"f":first,"l":last,"e":email_value,"i":str(edited.get("Intolleranze") or "").strip(),"id":participant_id,"n":row["id"]})
+                            if errors:
+                                session.rollback()
+                            else:
+                                session.commit()
+                        if errors:
+                            st.error(" ".join(errors))
+                        else:
+                            st.success("Partecipanti aggiornati."); st.rerun()
                     excel_buffer=io.BytesIO()
                     with pd.ExcelWriter(excel_buffer,engine="openpyxl") as writer:participants_df.drop(columns=["ID"]).to_excel(writer,index=False,sheet_name="Partecipanti")
                     st.download_button("Esporta partecipanti in Excel",data=excel_buffer.getvalue(),file_name=f"partecipanti_{re.sub(r'[^A-Za-z0-9_-]+','_',row['title']).strip('_')}.xlsx",mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key=f"export_participants_{row['id']}")
