@@ -4049,16 +4049,33 @@ def admin_orders_control_page():
     pending_count=sum(1 for r in orders if str(r.get('status') or 'Da lavorare').lower()!='lavorato')
     done_count=len(orders)-pending_count
     m1,m2=st.columns(2);m1.metric('Da lavorare',pending_count);m2.metric('Lavorati',done_count)
-    st.markdown('**Ordine cliente**')
+    st.markdown('**Ordini raggruppati per cliente**')
     order_ids=[int(r['id']) for r in filtered_orders]
     selected_id=int(st.session_state.get('orders_selected_id',order_ids[0]))
     if selected_id not in order_ids:selected_id=order_ids[0]
+    grouped_orders={}
     for r in filtered_orders:
-        is_done=str(r.get('status') or '').lower()=='lavorato'
-        label=f"{'🟢' if is_done else '🔴'} {CLIENTS.get(r['customer_code'],{}).get('name',r['customer_code'])} · Arrivo {r['created_at']} · {r.get('catalog','HOME / SPLIT')} · {r['reference'] or r['filename']}"
-        prefix='✓ ' if int(r['id'])==selected_id else ''
-        if st.button(prefix+label,key=f"order_pick_{r['id']}",use_container_width=True):
-            st.session_state['orders_selected_id']=int(r['id']);st.rerun()
+        grouped_orders.setdefault(r['customer_code'],[]).append(r)
+    def _group_sort(item):
+        code,rows=item
+        pending=sum(1 for x in rows if str(x.get('status') or 'Da lavorare').lower()!='lavorato')
+        latest=max(str(x.get('created_at') or '') for x in rows)
+        return (0 if pending else 1,latest)
+    for customer_code,customer_orders in sorted(grouped_orders.items(),key=_group_sort,reverse=False):
+        customer_orders=sorted(customer_orders,key=lambda x:str(x.get('created_at') or ''),reverse=True)
+        customer_info=CLIENTS.get(customer_code,{})
+        customer_name=customer_info.get('name',customer_code) if isinstance(customer_info,dict) else str(customer_info)
+        pending_customer=sum(1 for x in customer_orders if str(x.get('status') or 'Da lavorare').lower()!='lavorato')
+        bell='🔔 ' if pending_customer else ''
+        pending_text=f" · {pending_customer} da lavorare" if pending_customer else ''
+        group_label=f"{bell}{customer_name} · {len(customer_orders)} ordini{pending_text}"
+        with st.expander(group_label,expanded=False):
+            for r in customer_orders:
+                is_done=str(r.get('status') or '').lower()=='lavorato'
+                label=f"{'🟢' if is_done else '🔴'} Arrivo {r['created_at']} · {r.get('catalog','HOME / SPLIT')} · {r['reference'] or r['filename']}"
+                prefix='✓ ' if int(r['id'])==selected_id else ''
+                if st.button(prefix+label,key=f"order_pick_{r['id']}",use_container_width=True):
+                    st.session_state['orders_selected_id']=int(r['id']);st.rerun()
     selected=next(r for r in filtered_orders if int(r['id'])==selected_id)
     current_done=str(selected.get('status') or '').lower()=='lavorato'
     st.markdown(f"**Stato:** {'🟢 LAVORATO' if current_done else '🔴 DA LAVORARE'} · **Data arrivo:** {selected.get('created_at')}"+(f" · **Data lavorazione:** {selected.get('processed_at')}" if selected.get('processed_at') else ''))
