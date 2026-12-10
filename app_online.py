@@ -3773,30 +3773,26 @@ def admin_notifications_page(user):
     if not rows:
         st.info("Nessuna notifica.")
         return
-    read_rows=[r for r in rows if bool(r.get("is_read"))]
-    if read_rows:
-        st.markdown("### Gestione notifiche lette")
-        select_all=st.checkbox("Seleziona tutte",key="notif_select_all_read")
+    manageable_rows=list(rows)
+    if manageable_rows:
+        st.markdown("### Gestione notifiche")
+        select_all=st.checkbox("Seleziona tutte",key="notif_select_all")
         selected_ids=[]
         if select_all:
-            selected_ids=[int(r["id"]) for r in read_rows]
+            selected_ids=[int(r["id"]) for r in manageable_rows]
         else:
-            st.caption("Seleziona le notifiche lette che vuoi rimuovere dalla tua lista.")
-            for r in read_rows:
+            st.caption("Seleziona le notifiche che vuoi rimuovere dalla tua lista, comprese quelle non ancora lette.")
+            for r in manageable_rows:
                 r_code=str(r.get("customer_code") or "").strip().upper(); r_info=CLIENTS.get(r_code,{})
                 r_client=r_info.get("name",r_code) if isinstance(r_info,dict) else str(r_info or r_code)
-                label=f"{r.get('title','Notifica')} · {r_client} · {format_portal_datetime_mobile(r.get('created_at'))}"
+                status_label="Da leggere" if not r.get("is_read") else "Letta"
+                label=f"{status_label} · {r.get('title','Notifica')} · {r_client} · {format_portal_datetime_mobile(r.get('created_at'))}"
                 if st.checkbox(label,key=f"notif_bulk_select_{r['id']}"):
                     selected_ids.append(int(r["id"]))
         if st.button(f"Elimina selezionate ({len(selected_ids)})",disabled=not selected_ids,key="notif_bulk_delete",use_container_width=True):
             delete_field="deleted_by_admin" if is_admin else "deleted_by_customer"
             with db_connection().session as session:
                 session.execute(text(f"UPDATE portal_notifications SET {delete_field}=TRUE WHERE id = ANY(:ids)"),{"ids":selected_ids});session.commit()
-            for deleted_id in selected_ids:
-                st.session_state.pop(f"notif_bulk_select_{deleted_id}",None)
-            st.session_state.pop("notif_select_all_read",None)
-            # Il checkbox e gia stato istanziato in questo run: non modificarne qui il session_state.
-            # Il rerun ricostruisce la pagina con le notifiche eliminate senza causare WidgetAlreadyInstantiatedError.
             st.rerun()
         st.divider()
     for r in rows:
@@ -3816,14 +3812,12 @@ def admin_notifications_page(user):
             with db_connection().session as session:
                 session.execute(text("UPDATE portal_notifications SET is_read=TRUE,read_at=CURRENT_TIMESTAMP WHERE id=:id"),{"id":r["id"]}); session.commit()
             st.rerun()
-        if r.get("is_read"):
-            delete_label="Elimina dalla mia lista"
-            if st.button(delete_label,key=f"notif_delete_{r['id']}"):
-                delete_field="deleted_by_admin" if is_admin else "deleted_by_customer"
-                with db_connection().session as session:
-                    session.execute(text(f"UPDATE portal_notifications SET {delete_field}=TRUE WHERE id=:id"),{"id":r["id"]}); session.commit()
-                st.session_state.pop(f"notif_bulk_select_{r['id']}",None)
-                st.rerun()
+        delete_label="Elimina dalla mia lista"
+        if st.button(delete_label,key=f"notif_delete_{r['id']}"):
+            delete_field="deleted_by_admin" if is_admin else "deleted_by_customer"
+            with db_connection().session as session:
+                session.execute(text(f"UPDATE portal_notifications SET {delete_field}=TRUE WHERE id=:id"),{"id":r["id"]}); session.commit()
+            st.rerun()
         st.divider()
 
 def send_order_page(user):
