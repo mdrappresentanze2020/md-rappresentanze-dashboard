@@ -5046,7 +5046,7 @@ def commercial_news_page(user):
                     selected_ids=st.multiselect("Partecipanti destinatari",options=list(labels.keys()),default=list(labels.keys()),format_func=lambda x:labels[x],key=f"event_mail_recipients_{row['id']}")
                     with db_connection().session as session:
                         address_book=session.execute(text("SELECT id,customer_code,first_name,last_name,email FROM commercial_event_contacts ORDER BY last_name,first_name,email")).mappings().all()
-                        mail_history=session.execute(text("SELECT subject,recipient_count,sent_at,provider_message_id FROM commercial_event_mail_history WHERE news_id=:n ORDER BY sent_at DESC"),{"n":row["id"]}).mappings().all()
+                        mail_history=session.execute(text("SELECT subject,recipients,recipient_count,sent_at FROM commercial_event_mail_history WHERE news_id=:n ORDER BY sent_at DESC"),{"n":row["id"]}).mappings().all()
                         news_mail_documents=session.execute(text("SELECT id,filename,content FROM commercial_news_attachments WHERE news_id=:n ORDER BY id"),{"n":row["id"]}).mappings().all()
                     book_labels={int(c["id"]):f"{c['last_name']} {c['first_name']} - {CLIENTS.get(c.get('customer_code'),{}).get('name',c.get('customer_code') or 'Senza cliente')} - {c['email']}" for c in address_book}
                     book_by_id={int(c["id"]):c for c in address_book}
@@ -5077,7 +5077,8 @@ def commercial_news_page(user):
                                 else: st.error(f"Invio non riuscito: {result}")
                     with st.expander(f"Storico comunicazioni ({len(mail_history)})",expanded=False):
                         if mail_history:
-                            history_df=pd.DataFrame(mail_history).rename(columns={"subject":"Oggetto","recipient_count":"Destinatari","sent_at":"Data invio","provider_message_id":"ID invio"})
+                            history_df=pd.DataFrame(mail_history).rename(columns={"subject":"Oggetto","recipients":"Destinatario/i","recipient_count":"Numero","sent_at":"Data invio"})
+                            history_df=history_df[["Oggetto","Destinatario/i","Numero","Data invio"]]
                             st.dataframe(history_df,use_container_width=True,hide_index=True)
                         else:
                             st.caption("Nessuna comunicazione successiva ancora inviata per questo evento.")
@@ -5096,7 +5097,7 @@ def commercial_news_page(user):
             try:
                 with db_connection().session as session:
                     address_book=session.execute(text("SELECT id,customer_code,first_name,last_name,email FROM commercial_event_contacts ORDER BY last_name,first_name,email")).mappings().all()
-                    mail_history=session.execute(text("SELECT subject,recipient_count,sent_at,provider_message_id FROM commercial_event_mail_history WHERE news_id=:n ORDER BY sent_at DESC"),{"n":row["id"]}).mappings().all()
+                    mail_history=session.execute(text("SELECT subject,recipients,recipient_count,sent_at FROM commercial_event_mail_history WHERE news_id=:n ORDER BY sent_at DESC"),{"n":row["id"]}).mappings().all()
                     news_mail_documents=session.execute(text("SELECT id,filename,content FROM commercial_news_attachments WHERE news_id=:n ORDER BY id"),{"n":row["id"]}).mappings().all()
                 book_labels={int(c["id"]):f"{c['last_name']} {c['first_name']} - {CLIENTS.get(c.get('customer_code'),{}).get('name',c.get('customer_code') or 'Senza cliente')} - {c['email']}" for c in address_book}
                 book_by_id={int(c["id"]):c for c in address_book}
@@ -5125,7 +5126,8 @@ def commercial_news_page(user):
                             else: st.error(f"Invio non riuscito: {result}")
                 with st.expander(f"Storico comunicazioni ({len(mail_history)})",expanded=False):
                     if mail_history:
-                        history_df=pd.DataFrame(mail_history).rename(columns={"subject":"Oggetto","recipient_count":"Destinatari","sent_at":"Data invio","provider_message_id":"ID invio"})
+                        history_df=pd.DataFrame(mail_history).rename(columns={"subject":"Oggetto","recipients":"Destinatario/i","recipient_count":"Numero","sent_at":"Data invio"})
+                        history_df=history_df[["Oggetto","Destinatario/i","Numero","Data invio"]]
                         st.dataframe(history_df,use_container_width=True,hide_index=True)
                     else: st.caption("Nessuna comunicazione successiva ancora inviata per questa News.")
                 with st.expander(f"Rubrica contatti ({len(address_book)})",expanded=False):
