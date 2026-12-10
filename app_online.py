@@ -3353,84 +3353,35 @@ def send_client_portal_alert(customer_code, alert_title):
 
 
 def send_admin_appointment_alert(customer_code, title, detail):
+    """Invia gli aggiornamenti appuntamento esclusivamente alla casella Admin MD.
+    Non usa recipient/admin_alert_recipients perché possono contenere liste clienti.
+    """
     settings=st.secrets.get("resend",{})
     api_key=str(settings.get("api_key","")).strip()
     sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
-    raw_recipients=settings.get("admin_alert_recipients",settings.get("admin_alert_recipient",settings.get("recipient","mdrappresentanze2020@gmail.com")))
-
-    # Accetta sia una vera lista TOML sia una lista salvata accidentalmente come stringa.
-    if isinstance(raw_recipients,(list,tuple)):
-        candidate_recipients=list(raw_recipients)
-    else:
-        raw_text=str(raw_recipients).strip()
-        parsed=None
-        if raw_text.startswith("[") and raw_text.endswith("]"):
-            try:
-                import ast
-                parsed=ast.literal_eval(raw_text)
-            except Exception:
-                parsed=None
-        if isinstance(parsed,(list,tuple)):
-            candidate_recipients=list(parsed)
-        else:
-            candidate_recipients=re.split(r"[,;]",raw_text)
-
+    recipient=str(settings.get("appointment_admin_recipient","mdrappresentanze2020@gmail.com")).strip()
     email_pattern=re.compile(r"^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+$",re.IGNORECASE)
-    valid_recipients=[]
-    invalid_recipients=[]
-    seen=set()
-    for value in candidate_recipients:
-        cleaned=str(value).strip().strip("\"'<>[]() ")
-        if cleaned and email_pattern.fullmatch(cleaned):
-            key=cleaned.lower()
-            if key not in seen:
-                valid_recipients.append(cleaned)
-                seen.add(key)
-        elif cleaned:
-            invalid_recipients.append(cleaned)
-
     if not api_key:
         return False,"API key Resend non configurata."
-    if not valid_recipients:
-        return False,f"Nessun destinatario email valido. Scartati: {', '.join(invalid_recipients) or 'nessuno'}"
-
-    customer_info=CLIENTS.get(customer_code,{})
-    customer_name=customer_info.get("name",customer_code) if isinstance(customer_info,dict) else str(customer_info or customer_code)
-    html_body=f"<div style='font-family:Arial,sans-serif'><h2 style='color:#087dac'>{title}</h2><p><b>Cliente:</b> {customer_name}</p><p>{detail}</p><p>Accedi al portale per confermare o proporre una nuova data.</p></div>"
-
-    # Invio singolo: evita qualsiasi rischio di serializzare una lista annidata nel campo 'to'.
-    sent=[]
-    failed=[]
-    for recipient in valid_recipients:
-        payload={"from":sender,"to":[recipient],"subject":f"Portale MD - {title}","html":html_body}
-        try:
-            req=urllib.request.Request(
-                "https://api.resend.com/emails",
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json","User-Agent":"MD-Rappresentanze-Dashboard/1.0"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req,timeout=25) as response:
-                body=json.loads(response.read().decode("utf-8"))
-            if body.get("id"):
-                sent.append(recipient)
-            else:
-                failed.append(f"{recipient}: risposta senza ID")
-        except urllib.error.HTTPError as exc:
-            try: err=exc.read().decode("utf-8")
-            except Exception: err=str(exc)
-            failed.append(f"{recipient}: HTTP {exc.code} - {err}")
-        except Exception as exc:
-            failed.append(f"{recipient}: {type(exc).__name__} - {exc}")
-
-    if sent and not failed and not invalid_recipients:
-        return True,f"Invio riuscito a {len(sent)} destinatari: {', '.join(sent)}"
-    if sent:
-        extras=[]
-        if invalid_recipients: extras.append(f"indirizzi scartati: {', '.join(invalid_recipients)}")
-        if failed: extras.append(f"invii falliti: {' | '.join(failed)}")
-        return True,f"Inviate {len(sent)} email ({', '.join(sent)}). " + "; ".join(extras)
-    return False,"Nessuna email inviata. " + (" | ".join(failed) if failed else f"Indirizzi scartati: {', '.join(invalid_recipients)}")
+    if not email_pattern.fullmatch(recipient):
+        return False,"Destinatario Admin appuntamenti non valido."
+    customer_name=CLIENTS.get(customer_code,customer_code)
+    html_body=(f"<div style='font-family:Arial,sans-serif;color:#17212b'>"
+               f"<h2 style='color:#087dac'>{html.escape(title)}</h2>"
+               f"<p><b>Cliente:</b> {html.escape(str(customer_name))} · {html.escape(str(customer_code))}</p>"
+               f"<div>{html.escape(str(detail)).replace(chr(10),'<br>')}</div></div>")
+    payload={"from":sender,"to":[recipient],"subject":f"Portale MD - {title}","html":html_body}
+    try:
+        req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode("utf-8"),headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json","User-Agent":"MD-Rappresentanze-Dashboard/1.0"},method="POST")
+        with urllib.request.urlopen(req,timeout=25) as response:
+            body=json.loads(response.read().decode("utf-8"))
+        return (True,body.get("id","")) if body.get("id") else (False,str(body))
+    except urllib.error.HTTPError as exc:
+        try: err=exc.read().decode("utf-8")
+        except Exception: err=str(exc)
+        return False,f"HTTP {exc.code} - {err}"
+    except Exception as exc:
+        return False,f"{type(exc).__name__}: {exc}"
 
 def send_customer_order_receipt(customer_code,catalog,reference,filename):
     settings=st.secrets.get("resend",{})
