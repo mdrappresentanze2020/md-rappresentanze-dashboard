@@ -3582,7 +3582,7 @@ def process_unread_notification_reminders():
     now=datetime.now()
     try:
         with db_connection().session as session:
-            rows=session.execute(text("SELECT * FROM portal_notifications WHERE is_read=FALSE AND created_at <= CURRENT_TIMESTAMP - INTERVAL '24 hours' ORDER BY created_at")).mappings().all()
+            rows=session.execute(text("SELECT * FROM portal_notifications WHERE is_read=FALSE AND deleted_by_admin=FALSE AND deleted_by_customer=FALSE AND created_at <= CURRENT_TIMESTAMP - INTERVAL '24 hours' ORDER BY created_at")).mappings().all()
     except Exception:
         return
     if not rows: return
@@ -3792,6 +3792,9 @@ def admin_notifications_page(user):
             delete_field="deleted_by_admin" if is_admin else "deleted_by_customer"
             with db_connection().session as session:
                 session.execute(text(f"UPDATE portal_notifications SET {delete_field}=TRUE WHERE id = ANY(:ids)"),{"ids":selected_ids});session.commit()
+            for deleted_id in selected_ids:
+                st.session_state.pop(f"notif_bulk_select_{deleted_id}",None)
+            st.session_state.pop("notif_select_all_read",None)
             # Il checkbox e gia stato istanziato in questo run: non modificarne qui il session_state.
             # Il rerun ricostruisce la pagina con le notifiche eliminate senza causare WidgetAlreadyInstantiatedError.
             st.rerun()
@@ -3819,6 +3822,7 @@ def admin_notifications_page(user):
                 delete_field="deleted_by_admin" if is_admin else "deleted_by_customer"
                 with db_connection().session as session:
                     session.execute(text(f"UPDATE portal_notifications SET {delete_field}=TRUE WHERE id=:id"),{"id":r["id"]}); session.commit()
+                st.session_state.pop(f"notif_bulk_select_{r['id']}",None)
                 st.rerun()
         st.divider()
 
@@ -6133,10 +6137,10 @@ with st.sidebar:
         try:
             with db_connection().session as session:
                 if user.get("role")=="admin":
-                    unread=int(session.execute(text("SELECT COUNT(*) FROM portal_notifications WHERE is_read=FALSE")).scalar() or 0)
+                    unread=int(session.execute(text("SELECT COUNT(*) FROM portal_notifications WHERE is_read=FALSE AND deleted_by_admin=FALSE")).scalar() or 0)
                 else:
                     notif_code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
-                    unread=int(session.execute(text("SELECT COUNT(*) FROM portal_notifications WHERE is_read=FALSE AND customer_code=:c"),{"c":notif_code}).scalar() or 0)
+                    unread=int(session.execute(text("SELECT COUNT(*) FROM portal_notifications WHERE is_read=FALSE AND customer_code=:c AND deleted_by_customer=FALSE"),{"c":notif_code}).scalar() or 0)
         except Exception: unread=0
         if st.button(f"🔔 Notifiche ({unread})",use_container_width=True,key="portal_notifications_bell"):
             st.session_state["sidebar_selected_page"]="Notifiche"
