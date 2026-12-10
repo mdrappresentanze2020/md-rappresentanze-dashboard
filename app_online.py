@@ -4926,6 +4926,26 @@ def commercial_news_page(user):
                         st.success("Partecipante registrato."); st.rerun()
             except Exception as exc: st.error(f"Gestione partecipanti non disponibile: {exc}")
         if is_portal_admin and row.get("category")=="Evento":
+            st.markdown("### Inserisci partecipante come Admin")
+            admin_customer_options={f"{name} · {code}":code for code,name in CLIENTS.items()}
+            with st.form(f"admin_participant_form_{row['id']}",clear_on_submit=True):
+                selected_customer_label=st.selectbox("Cliente",list(admin_customer_options.keys()),key=f"admin_participant_customer_{row['id']}")
+                ap1,ap2=st.columns(2)
+                admin_first=ap1.text_input("Nome",key=f"admin_participant_first_{row['id']}")
+                admin_last=ap2.text_input("Cognome",key=f"admin_participant_last_{row['id']}")
+                admin_email=st.text_input("Email",key=f"admin_participant_email_{row['id']}")
+                admin_intolerances=st.text_input("Intolleranze / esigenze alimentari (facoltativo)",key=f"admin_participant_intolerances_{row['id']}")
+                admin_add=st.form_submit_button("Aggiungi partecipante",type="primary",use_container_width=True)
+            if admin_add:
+                if not admin_first.strip() or not admin_last.strip() or not admin_email.strip():
+                    st.error("Nome, cognome ed email sono obbligatori.")
+                else:
+                    selected_customer=admin_customer_options[selected_customer_label]
+                    with db_connection().session as session:
+                        session.execute(text("INSERT INTO commercial_event_participants(news_id,customer_code,first_name,last_name,email,intolerances) VALUES(:n,:c,:f,:l,:e,:i)"),{"n":row["id"],"c":selected_customer,"f":admin_first.strip(),"l":admin_last.strip(),"e":admin_email.strip(),"i":admin_intolerances.strip()})
+                        session.commit()
+                    st.success("Partecipante inserito dall'Admin.")
+                    st.rerun()
             st.markdown("### Partecipanti iscritti")
             try:
                 with db_connection().session as session:
@@ -5474,9 +5494,9 @@ def commercial_agreement_documents_panel(user):
     st.divider()
 
 def commercial_agreements_hub(user):
+    commercial_agreement_documents_panel(user)
     st.title("Accordi commerciali")
     agreements={
-        "Gestione documenti":("documents",None),
         "Promo EDGE e AQUA":("addendum","promo"),
         "EDGE EVO 2.0":("addendum","evo"),
         "Super Pre Split e Aqua F":("superpre",None),
@@ -5488,15 +5508,11 @@ def commercial_agreements_hub(user):
     if choice not in agreements:choice="Promo EDGE e AQUA"
     st.caption(f"Accordo selezionato: {choice}")
     kind,section=agreements[choice]
-    if kind=="documents": commercial_agreement_documents_panel(user)
-    elif kind=="addendum":addendum_page(user,section)
+    if kind=="addendum":addendum_page(user,section)
     elif kind=="superpre":superpre_page(user)
     elif kind=="bilico":bilico_page(user)
     elif kind=="native":native_page(user)
     else:commercial_agreement_page(user)
-
-    if kind=="documents":
-        return
 
     # Il PDF viene proposto solo dopo tutti i campi/quantità della pagina.
     pdf_code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
@@ -6108,12 +6124,6 @@ with st.sidebar:
     for group_name,group_pages in menu_groups.items():
         with st.expander(group_name,expanded=False):
             if group_name=="Accordi commerciali":
-                st.caption("DOCUMENTI")
-                if st.button("Gestione documenti",key="open_agreement_documents",use_container_width=True):
-                    st.session_state["sidebar_agreement_choice"]="Gestione documenti"
-                    st.session_state["sidebar_selected_page"]="Accordi commerciali"
-                    st.rerun()
-                st.caption("ACCORDI E SIMULAZIONI")
                 agreement_options=[
                     "Promo EDGE e AQUA","EDGE EVO 2.0","Super Pre Split e Aqua F",
                     "Sconto Bilico 2027","NATIVE 2","Accordo Commerciale 2027",
