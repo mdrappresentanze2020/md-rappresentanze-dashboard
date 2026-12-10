@@ -4767,6 +4767,8 @@ def ensure_commercial_news_table():
             session.execute(text("ALTER TABLE commercial_news ADD COLUMN IF NOT EXISTS pdf_name TEXT NULL"))
             session.execute(text("ALTER TABLE commercial_news ADD COLUMN IF NOT EXISTS pdf_content BYTEA NULL"))
             session.execute(text("ALTER TABLE commercial_news ADD COLUMN IF NOT EXISTS event_date TIMESTAMP NULL"))
+            session.execute(text("""CREATE TABLE IF NOT EXISTS commercial_news_attachments(
+                id SERIAL PRIMARY KEY,news_id INTEGER NOT NULL,filename TEXT NOT NULL,content BYTEA NOT NULL,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
             session.execute(text("""CREATE TABLE IF NOT EXISTS commercial_event_participants(
                 id SERIAL PRIMARY KEY,news_id INTEGER NOT NULL,customer_code TEXT NOT NULL,first_name TEXT NOT NULL,last_name TEXT NOT NULL,email TEXT NOT NULL,intolerances TEXT,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
             session.execute(text("""CREATE TABLE IF NOT EXISTS customer_appointment_requests(
@@ -4841,7 +4843,7 @@ def commercial_news_page(user):
                 title=st.text_input("Titolo")
                 category=st.selectbox("Categoria",["Evento","Nuovo prodotto","Promozione","Comunicazione","Formazione"])
                 body=st.text_area("Testo della comunicazione",height=180)
-                pdf_file=st.file_uploader("Allega PDF (facoltativo)",type=["pdf"],key="news_pdf")
+                pdf_files=st.file_uploader("Allega PDF (facoltativo)",type=["pdf"],accept_multiple_files=True,key="news_pdf")
                 customer_options={"Tutti gli Admin clienti":"ALL"}
                 customer_options.update({f"{name} · {code}":code for code,name in CLIENTS.items()})
                 target_label=st.selectbox("Destinatari",list(customer_options.keys()))
@@ -4855,13 +4857,17 @@ def commercial_news_page(user):
                 else:
                     try:
                         with db_connection().session as session:
-                            session.execute(text("""INSERT INTO commercial_news(title,category,body,target_customer,is_featured,expires_at,created_by,pdf_name,pdf_content)
-                                VALUES(:title,:category,:body,:target,:featured,:expires,:created_by,:pdf_name,:pdf_content)"""),{
+                            first_pdf=pdf_files[0] if pdf_files else None
+                            news_id=session.execute(text("""INSERT INTO commercial_news(title,category,body,target_customer,is_featured,expires_at,created_by,pdf_name,pdf_content)
+                                VALUES(:title,:category,:body,:target,:featured,:expires,:created_by,:pdf_name,:pdf_content) RETURNING id"""),{
                                 "title":title.strip(),"category":category,"body":body.strip(),
                                 "target":customer_options[target_label],"featured":bool(is_featured),
                                 "expires":expires_at,"created_by":user.get("username",""),
-                                "pdf_name":pdf_file.name if pdf_file else None,
-                                "pdf_content":pdf_file.getvalue() if pdf_file else None})
+                                "pdf_name":first_pdf.name if first_pdf else None,
+                                "pdf_content":first_pdf.getvalue() if first_pdf else None}).scalar()
+                            for attachment in (pdf_files[1:] if pdf_files else []):
+                                session.execute(text("INSERT INTO commercial_news_attachments(news_id,filename,content) VALUES(:news_id,:filename,:content)"),{
+                                    "news_id":news_id,"filename":attachment.name,"content":attachment.getvalue()})
                             session.commit()
                         target_code=customer_options[target_label]
                         news_targets=list(CLIENTS.keys()) if target_code=="ALL" else [target_code]
@@ -4902,7 +4908,14 @@ def commercial_news_page(user):
         st.caption(f"{row['category']} · {date_text}")
         st.write(row["body"])
         if row.get("pdf_content"):
-            st.download_button("Scarica PDF allegato",data=bytes(row["pdf_content"]),file_name=row.get("pdf_name") or "allegato.pdf",mime="application/pdf",key=f"news_pdf_{row['id']}")
+            st.download_button("Scarica PDF allegato 1",data=bytes(row["pdf_content"]),file_name=row.get("pdf_name") or "allegato.pdf",mime="application/pdf",key=f"news_pdf_{row['id']}_primary")
+        try:
+            with db_connection().session as session:
+                extra_attachments=session.execute(text("SELECT id,filename,content FROM commercial_news_attachments WHERE news_id=:news_id ORDER BY id"),{"news_id":row["id"]}).mappings().all()
+            for attachment_index,attachment in enumerate(extra_attachments,start=2):
+                st.download_button(f"Scarica PDF allegato {attachment_index}",data=bytes(attachment["content"]),file_name=attachment["filename"],mime="application/pdf",key=f"news_pdf_{row['id']}_{attachment['id']}")
+        except Exception as attachment_error:
+            st.warning(f"Impossibile caricare gli allegati aggiuntivi: {attachment_error}")
         if not is_portal_admin and row.get("category")=="Evento":
             st.markdown("**Partecipanti all'evento**")
             try:
