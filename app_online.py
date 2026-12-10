@@ -4753,9 +4753,20 @@ def send_event_confirmation_resend(event_title, recipients, subject, message):
     api_key=str(settings.get("api_key","")).strip()
     sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
     admin_recipient=str(settings.get("recipient","mdrappresentanze2020@gmail.com")).strip()
-    clean_recipients=sorted({str(x).strip().lower() for x in recipients if str(x).strip()})
+    import unicodedata
+    email_pattern=re.compile(r"^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+$",re.IGNORECASE)
+    clean_recipients=[]; invalid_recipients=[]; seen=set()
+    for raw in recipients:
+        original=str(raw or "").strip()
+        cleaned=unicodedata.normalize("NFKC",original)
+        cleaned=re.sub(r"[\s\u200b\u200c\u200d\ufeff]+","",cleaned).lower()
+        if cleaned.isascii() and email_pattern.fullmatch(cleaned):
+            if cleaned not in seen: clean_recipients.append(cleaned); seen.add(cleaned)
+        elif original:
+            invalid_recipients.append(original)
+    clean_recipients=sorted(clean_recipients)
     if not api_key:return False,"API key Resend assente nei Secrets di Streamlit."
-    if not clean_recipients:return False,"Nessun destinatario selezionato."
+    if not clean_recipients:return False,"Nessun indirizzo email valido. Esclusi: " + (", ".join(invalid_recipients) or "nessuno")
     logo_html="<div style='font-weight:700;color:#087dac'>MD Rappresentanze</div>"
     try:
         logo_path=app_asset("logo_md.png")
