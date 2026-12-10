@@ -4963,8 +4963,11 @@ def commercial_news_page(user):
                             st.error(" ".join(errors))
                         else:
                             st.success("Partecipanti aggiornati."); st.rerun()
+                    # L'Excel deve riflettere esattamente i valori correnti dell'editor.
+                    # Escludiamo righe marcate per eliminazione e colonne tecniche.
+                    export_participants=edited_participants.loc[~edited_participants["Elimina"].fillna(False)].drop(columns=["ID","Elimina"],errors="ignore").copy()
                     excel_buffer=io.BytesIO()
-                    with pd.ExcelWriter(excel_buffer,engine="openpyxl") as writer:participants_df.drop(columns=["ID"]).to_excel(writer,index=False,sheet_name="Partecipanti")
+                    with pd.ExcelWriter(excel_buffer,engine="openpyxl") as writer:export_participants.to_excel(writer,index=False,sheet_name="Partecipanti")
                     st.download_button("Esporta partecipanti in Excel",data=excel_buffer.getvalue(),file_name=f"partecipanti_{re.sub(r'[^A-Za-z0-9_-]+','_',row['title']).strip('_')}.xlsx",mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key=f"export_participants_{row['id']}")
                     labels={int(p["ID"]):f"{p['Cognome']} {p['Nome']} - {p['Cliente']} - {p['Email']}" for p in participant_rows}
                     selected_ids=st.multiselect("Destinatari della conferma",options=list(labels.keys()),default=list(labels.keys()),format_func=lambda x:labels[x],key=f"event_mail_recipients_{row['id']}")
