@@ -4878,7 +4878,15 @@ def commercial_news_page(user):
             except Exception as exc: st.error(f"Gestione partecipanti non disponibile: {exc}")
         if is_portal_admin and row.get("category")=="Evento":
             st.markdown("### Inserisci partecipante come Admin")
-            admin_customer_options={f"{name} · {code}":code for code,name in CLIENTS.items()}
+            # CLIENTS può contenere sia una semplice ragione sociale sia un dizionario utente.
+            # Nel menu mostriamo soltanto la ragione sociale pulita e il codice cliente.
+            def _clean_client_label(code, info):
+                if isinstance(info, dict):
+                    name=str(info.get("name") or info.get("company") or info.get("username") or code).strip()
+                else:
+                    name=str(info or code).strip()
+                return f"{name} · {code}"
+            admin_customer_options={_clean_client_label(code,info):code for code,info in CLIENTS.items()}
             with st.form(f"admin_participant_form_{row['id']}",clear_on_submit=True):
                 selected_customer_label=st.selectbox("Cliente",list(admin_customer_options.keys()),key=f"admin_participant_customer_{row['id']}")
                 ap1,ap2=st.columns(2)
