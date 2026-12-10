@@ -4793,11 +4793,10 @@ def ensure_commercial_news_table():
     except Exception as exc:
         st.error(f"Impossibile inizializzare le News: {exc}")
 
-def send_event_confirmation_resend(event_title, recipients, subject, message):
+def send_event_confirmation_resend(event_title, recipients, subject, message, attachments=None):
     settings=st.secrets.get("resend",{})
     api_key=str(settings.get("api_key","")).strip()
     sender=str(settings.get("sender","MD Rappresentanze <onboarding@resend.dev>")).strip()
-    admin_recipient=str(settings.get("recipient","mdrappresentanze2020@gmail.com")).strip()
     import unicodedata
     email_pattern=re.compile(r"^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+$",re.IGNORECASE)
     clean_recipients=[]; invalid_recipients=[]; seen=set()
@@ -4827,7 +4826,13 @@ def send_event_confirmation_resend(event_title, recipients, subject, message):
         "<p style='margin-top:24px'>Cordiali saluti<br><strong>Maurizio D'Alessandro</strong></p>"
         f"{logo_html}</div>"
     )
-    payload={"from":sender,"to":[admin_recipient or clean_recipients[0]],"bcc":clean_recipients,"subject":subject.strip() or f"Conferma partecipazione - {event_title}","html":email_html}
+    payload={"from":sender,"to":[clean_recipients[0]],"subject":subject.strip() or f"Conferma partecipazione - {event_title}","html":email_html}
+    if len(clean_recipients)>1: payload["bcc"]=clean_recipients[1:]
+    encoded_attachments=[]
+    for attachment in attachments or []:
+        if attachment.get("content"):
+            encoded_attachments.append({"filename":attachment.get("filename") or "allegato","content":base64.b64encode(bytes(attachment["content"])).decode("ascii")})
+    if encoded_attachments: payload["attachments"]=encoded_attachments
     try:
         req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode("utf-8"),headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json","User-Agent":"MD-Rappresentanze-Dashboard/1.0"},method="POST")
         with urllib.request.urlopen(req,timeout=25) as response:body=json.loads(response.read().decode("utf-8"))
@@ -5042,13 +5047,16 @@ def commercial_news_page(user):
                     with db_connection().session as session:
                         address_book=session.execute(text("SELECT id,customer_code,first_name,last_name,email FROM commercial_event_contacts ORDER BY last_name,first_name,email")).mappings().all()
                         mail_history=session.execute(text("SELECT subject,recipient_count,sent_at,provider_message_id FROM commercial_event_mail_history WHERE news_id=:n ORDER BY sent_at DESC"),{"n":row["id"]}).mappings().all()
+                        news_mail_documents=session.execute(text("SELECT id,filename,content FROM commercial_news_attachments WHERE news_id=:n ORDER BY id"),{"n":row["id"]}).mappings().all()
                     book_labels={int(c["id"]):f"{c['last_name']} {c['first_name']} - {CLIENTS.get(c.get('customer_code'),{}).get('name',c.get('customer_code') or 'Senza cliente')} - {c['email']}" for c in address_book}
                     book_by_id={int(c["id"]):c for c in address_book}
                     extra_contact_ids=st.multiselect("Aggiungi destinatari dalla rubrica",options=list(book_labels.keys()),format_func=lambda x:book_labels[x],key=f"event_book_recipients_{row['id']}")
                     with st.expander("Invia comunicazione successiva della News",expanded=False):
                         mail_subject=st.text_input("Oggetto",value=f"Aggiornamento evento - {row['title']}",key=f"event_mail_subject_{row['id']}")
                         mail_message=st.text_area("Testo della mail",value=f"Buongiorno,\n\ncon la presente inviamo un aggiornamento relativo all'evento {row['title']}.\n\n",height=220,key=f"event_mail_body_{row['id']}")
-                        st.caption("Puoi utilizzare questa funzione più volte per aggiornamenti, variazioni e promemoria. Gli indirizzi vengono inviati in CCN.")
+                        document_labels={int(d["id"]):d["filename"] for d in news_mail_documents}
+                        selected_document_ids=st.multiselect("Documenti da allegare alla mail",list(document_labels.keys()),format_func=lambda x:document_labels[x],key=f"event_mail_documents_{row['id']}")
+                        st.caption(f"Invio solo ai contatti selezionati. Destinatari selezionati: {len(selected_ids)+len(extra_contact_ids)}. Documenti: {len(selected_document_ids)}.")
                         if st.button("Invia comunicazione ai destinatari selezionati",type="primary",key=f"send_event_mail_{row['id']}"):
                             selected_emails=[participant_by_id[i]["Email"] for i in selected_ids if i in participant_by_id]
                             selected_emails += [book_by_id[i]["email"] for i in extra_contact_ids if i in book_by_id]
@@ -5058,7 +5066,8 @@ def commercial_news_page(user):
                             elif not mail_subject.strip() or not mail_message.strip():
                                 st.error("Inserisci oggetto e testo della comunicazione.")
                             else:
-                                sent,result=send_event_confirmation_resend(row["title"],selected_emails,mail_subject,mail_message)
+                                selected_attachments=[{"filename":d["filename"],"content":d["content"]} for d in news_mail_documents if int(d["id"]) in selected_document_ids]
+                                sent,result=send_event_confirmation_resend(row["title"],selected_emails,mail_subject,mail_message,selected_attachments)
                                 if sent:
                                     with db_connection().session as session:
                                         session.execute(text("""INSERT INTO commercial_event_mail_history(news_id,subject,message,recipients,recipient_count,provider_message_id,sent_by)
@@ -5088,13 +5097,16 @@ def commercial_news_page(user):
                 with db_connection().session as session:
                     address_book=session.execute(text("SELECT id,customer_code,first_name,last_name,email FROM commercial_event_contacts ORDER BY last_name,first_name,email")).mappings().all()
                     mail_history=session.execute(text("SELECT subject,recipient_count,sent_at,provider_message_id FROM commercial_event_mail_history WHERE news_id=:n ORDER BY sent_at DESC"),{"n":row["id"]}).mappings().all()
+                    news_mail_documents=session.execute(text("SELECT id,filename,content FROM commercial_news_attachments WHERE news_id=:n ORDER BY id"),{"n":row["id"]}).mappings().all()
                 book_labels={int(c["id"]):f"{c['last_name']} {c['first_name']} - {CLIENTS.get(c.get('customer_code'),{}).get('name',c.get('customer_code') or 'Senza cliente')} - {c['email']}" for c in address_book}
                 book_by_id={int(c["id"]):c for c in address_book}
                 with st.expander("Invia comunicazione successiva della News",expanded=False):
                     selected_contact_ids=st.multiselect("Destinatari dalla rubrica",options=list(book_labels.keys()),format_func=lambda x:book_labels[x],key=f"news_book_recipients_{row['id']}")
                     mail_subject=st.text_input("Oggetto",value=f"Aggiornamento - {row['title']}",key=f"news_mail_subject_{row['id']}")
                     mail_message=st.text_area("Testo della mail",value=f"Buongiorno,\n\ncon la presente inviamo un aggiornamento relativo a {row['title']}.\n\n",height=220,key=f"news_mail_body_{row['id']}")
-                    st.caption("La funzione è disponibile per Evento, Promozione, Nuovo prodotto, Comunicazione e Formazione. Gli indirizzi vengono inviati in CCN.")
+                    document_labels={int(d["id"]):d["filename"] for d in news_mail_documents}
+                    selected_document_ids=st.multiselect("Documenti da allegare alla mail",list(document_labels.keys()),format_func=lambda x:document_labels[x],key=f"news_mail_documents_{row['id']}")
+                    st.caption(f"Invio solo ai contatti selezionati. Destinatari selezionati: {len(selected_contact_ids)}. Documenti: {len(selected_document_ids)}.")
                     if st.button("Invia comunicazione ai destinatari selezionati",type="primary",key=f"send_news_mail_{row['id']}"):
                         selected_emails=sorted(set(str(book_by_id[i]["email"]).strip().lower() for i in selected_contact_ids if i in book_by_id and str(book_by_id[i]["email"]).strip()))
                         if not selected_emails:
@@ -5102,7 +5114,8 @@ def commercial_news_page(user):
                         elif not mail_subject.strip() or not mail_message.strip():
                             st.error("Inserisci oggetto e testo della comunicazione.")
                         else:
-                            sent,result=send_event_confirmation_resend(row["title"],selected_emails,mail_subject,mail_message)
+                            selected_attachments=[{"filename":d["filename"],"content":d["content"]} for d in news_mail_documents if int(d["id"]) in selected_document_ids]
+                            sent,result=send_event_confirmation_resend(row["title"],selected_emails,mail_subject,mail_message,selected_attachments)
                             if sent:
                                 with db_connection().session as session:
                                     session.execute(text("""INSERT INTO commercial_event_mail_history(news_id,subject,message,recipients,recipient_count,provider_message_id,sent_by)
@@ -5128,7 +5141,7 @@ def commercial_news_page(user):
         if is_portal_admin:
             target=row.get("target_customer") or "ALL"
             target_text="Tutti gli Admin clienti" if target=="ALL" else f"Cliente {target}"
-            st.caption(f"Destinatari: {target_text}")
+            st.caption(f"Visibilità della News: {target_text}")
             with st.expander("Gestisci documenti della News",expanded=False):
                 new_documents=st.file_uploader("Aggiungi altri documenti",type=["pdf","doc","docx","xls","xlsx","csv","txt","png","jpg","jpeg"],accept_multiple_files=True,key=f"add_news_documents_{row['id']}")
                 if st.button("Carica documenti selezionati",disabled=not new_documents,key=f"save_news_documents_{row['id']}",use_container_width=True):
