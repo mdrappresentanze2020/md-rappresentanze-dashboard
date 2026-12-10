@@ -4072,13 +4072,32 @@ def admin_orders_control_page():
         with st.expander(group_label,expanded=False):
             for r in customer_orders:
                 is_done=str(r.get('status') or '').lower()=='lavorato'
-                label=f"{'🟢' if is_done else '🔴'} Arrivo {r['created_at']} · {r.get('catalog','HOME / SPLIT')} · {r['reference'] or r['filename']}"
+                arrival_value=r.get('created_at')
+                try: arrival_short=pd.to_datetime(arrival_value).strftime('%d/%m/%Y · %H:%M')
+                except Exception: arrival_short=str(arrival_value or '')[:16]
+                order_number=str(r.get('reference') or '').strip() or 'Riferimento non indicato'
+                label=f"{'🟢' if is_done else '🔴'} {arrival_short} · {r.get('catalog','HOME / SPLIT')} · N. ordine: {order_number}"
                 prefix='✓ ' if int(r['id'])==selected_id else ''
                 if st.button(prefix+label,key=f"order_pick_{r['id']}",use_container_width=True):
                     st.session_state['orders_selected_id']=int(r['id']);st.rerun()
     selected=next(r for r in filtered_orders if int(r['id'])==selected_id)
     current_done=str(selected.get('status') or '').lower()=='lavorato'
-    st.markdown(f"**Stato:** {'🟢 LAVORATO' if current_done else '🔴 DA LAVORARE'} · **Data arrivo:** {selected.get('created_at')}"+(f" · **Data lavorazione:** {selected.get('processed_at')}" if selected.get('processed_at') else ''))
+    try:
+        arrival_dt=pd.to_datetime(selected.get('created_at'))
+        arrival_date=arrival_dt.strftime('%d/%m/%Y')
+        arrival_time=arrival_dt.strftime('%H:%M')
+    except Exception:
+        arrival_date=str(selected.get('created_at') or '')[:10]
+        arrival_time=str(selected.get('created_at') or '')[11:16]
+    processed_text=''
+    if selected.get('processed_at'):
+        try: processed_text=f" · **Lavorato il:** {pd.to_datetime(selected.get('processed_at')).strftime('%d/%m/%Y · %H:%M')}"
+        except Exception: processed_text=f" · **Lavorato il:** {selected.get('processed_at')}"
+    order_number=str(selected.get('reference') or '').strip() or 'Non indicato'
+    order_notes=str(selected.get('notes') or '').strip()
+    st.markdown(f"**Stato:** {'🟢 LAVORATO' if current_done else '🔴 DA LAVORARE'} · **Arrivo:** {arrival_date} · {arrival_time} · **N. ordine:** {order_number}"+processed_text)
+    if order_notes:
+        st.info(f"Note cliente: {order_notes}")
     if st.button('Imposta DA LAVORARE' if current_done else 'Imposta LAVORATO',key=f"order_worked_{selected['id']}"):
         new_status='Da lavorare' if current_done else 'Lavorato'
         with db_connection().session as session:
