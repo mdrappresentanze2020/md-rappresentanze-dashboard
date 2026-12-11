@@ -5882,13 +5882,16 @@ def parse_product_content_database(content):
     for ws in wb.worksheets:
         models=[]
         for row in range(1,ws.max_row+1):
-            model=str(ws.cell(row,7).value or "").strip()
-            short=str(ws.cell(row,9).value or ws.cell(row,6).value or "").strip()
-            full=str(ws.cell(row,12).value or "").strip()
+            model=str(ws.cell(row,3).value or "").strip()
+            code=str(ws.cell(row,4).value or "").strip()
+            short=model
+            full=""
             if not model or normalize_product_text(model) in {"MODELLO","DESCRIZIONE"}: continue
             key=normalize_product_text(model)
             if len(key)<4: continue
-            rec=records.setdefault(key,{"model":model,"short_description":"","full_description":"","product_image_bytes":""})
+            rec=records.setdefault(key,{"model":model,"code":code,"short_description":"","full_description":"","product_image_bytes":"","qr_code_bytes":""})
+            if code:
+                records.setdefault(normalize_product_text(code),rec)
             if short and len(short)>len(rec["short_description"]): rec["short_description"]=short
             if full and len(full)>len(rec["full_description"]): rec["full_description"]=full
             models.append((row,key))
@@ -5926,6 +5929,9 @@ def parse_product_content_database(content):
                     row_el=fr.find("xdr:row",ns)
                     if row_el is None: continue
                     row=int(row_el.text or 0)+1
+                    col_el=fr.find("xdr:col",ns)
+                    col=int(col_el.text or 0) if col_el is not None else -1
+                    if col not in (0,1): continue
                     rid=blip.attrib.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")
                     media=drel.get(rid,"")
                     if not media: continue
@@ -5934,8 +5940,10 @@ def parse_product_content_database(content):
                     candidates=sorted((abs(mrow-row),mkey) for mrow,mkey in models if abs(mrow-row)<=4)
                     if candidates:
                         key=candidates[0][1]
-                        if key in records and not records[key]["product_image_bytes"]:
-                            records[key]["product_image_bytes"]=base64.b64encode(z.read(media_path)).decode("ascii")
+                        if key in records:
+                            field="product_image_bytes" if col==0 else "qr_code_bytes"
+                            if not records[key].get(field):
+                                records[key][field]=base64.b64encode(z.read(media_path)).decode("ascii")
     except Exception:
         pass
     return records
@@ -5979,18 +5987,19 @@ def parse_offer_price_list(content):
                 if match.get("model"): df.at[i,"Modello"]=str(match.get("model"))
                 if match.get("description"): df.at[i,"DesArt1"]=str(match.get("description"))
     # Descrizioni e immagini arrivano dal database semplificato; i prezzi restano nei listini già caricati.
-    for col in ["short_description","full_description","product_image_bytes"]:
+    for col in ["short_description","full_description","product_image_bytes","qr_code_bytes"]:
         if col not in df.columns: df[col]=""
     content_asset=load_catalog_asset("product_content_xlsx")
     if content_asset:
         try:
             content_db=parse_product_content_database(bytes(content_asset["content"]))
             for i,row in df.iterrows():
-                match=content_db.get(normalize_product_text(row.get("Modello", "")))
+                match=content_db.get(normalize_product_text(row.get("CodArt", ""))) or content_db.get(normalize_product_text(row.get("Modello", "")))
                 if match:
                     df.at[i,"short_description"]=match.get("short_description","")
                     df.at[i,"full_description"]=match.get("full_description","")
                     df.at[i,"product_image_bytes"]=match.get("product_image_bytes","")
+                    df.at[i,"qr_code_bytes"]=match.get("qr_code_bytes","")
                     if match.get("short_description"): df.at[i,"DesArt1"]=match["short_description"]
         except Exception:
             pass
@@ -6002,12 +6011,12 @@ def catalog_management_page(user):
         st.error("Sezione riservata esclusivamente all'amministratore."); st.stop()
     st.title("Database offerte")
     st.info("Carica qui le nuove versioni. Al salvataggio sostituiscono immediatamente quelle pubblicate.")
-    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_content_xlsx","Database descrizioni, immagini e QR code",["xlsx"])]:
+    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_content_xlsx","Database immagini e QR code (A-D)",["xlsx"])]:
         current=load_catalog_asset(key)
         st.subheader(label)
         if current: st.caption(f"Pubblicato: {current['filename']} - aggiornato {current['updated_at']}")
         elif key=="price_list_xlsx": st.caption("È attivo il listino Excel iniziale incorporato nella versione 88.")
-        else: st.caption("Nessun PDF ancora pubblicato.")
+        else: st.caption("Nessun file ancora pubblicato.")
         upload=st.file_uploader(f"Scegli nuovo {label}",type=types,key=f"upload_{key}")
         if st.button(f"Pubblica {label}",key=f"save_{key}",disabled=upload is None):
             data=upload.getvalue()
