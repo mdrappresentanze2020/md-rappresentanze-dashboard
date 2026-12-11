@@ -5890,6 +5890,24 @@ def parse_offer_price_list(content):
         else: extra.append({"CodArt":str(code),"DesArt1":str(model),"PrezzoListino":0.0})
     if extra: df=pd.concat([df,pd.DataFrame(extra)],ignore_index=True)
     df["Modello"]=df["CodArt"].map(lambda c:PRODUCT_MODEL_MAP.get(str(c).strip(),""))
+    # Prezzi VRF: integra il listino VRF già caricato in Gestione listini ordini.
+    try:
+        vrf_rows=load_order_price_list("VRF") or []
+    except Exception:
+        vrf_rows=[]
+    vrf_by_code={normalize_product_text(r.get("product_code","")):r for r in vrf_rows if str(r.get("product_code","")).strip()}
+    vrf_by_model={normalize_product_text(r.get("model","")):r for r in vrf_rows if str(r.get("model","")).strip()}
+    for i,row in df.iterrows():
+        code_key=normalize_product_text(row.get("CodArt",""))
+        model_key=normalize_product_text(row.get("Modello","") or row.get("DesArt1",""))
+        match=vrf_by_code.get(code_key) or vrf_by_model.get(model_key)
+        if not match and model_key:
+            match=next((v for k,v in vrf_by_model.items() if k and (k in model_key or model_key in k)),None)
+        if match:
+            price=float(match.get("list_price") or 0)
+            if price>0: df.at[i,"PrezzoListino"]=price
+            if match.get("model"): df.at[i,"Modello"]=str(match.get("model"))
+            if match.get("description"): df.at[i,"DesArt1"]=str(match.get("description"))
     df["SearchKey"]=(df["CodArt"].astype(str)+" "+df["DesArt1"].astype(str)+" "+df["Modello"].astype(str)).map(normalize_product_text)
     return df.drop_duplicates(subset=["CodArt"],keep="first").reset_index(drop=True)
 
