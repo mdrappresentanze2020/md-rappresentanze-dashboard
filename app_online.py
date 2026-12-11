@@ -2534,6 +2534,8 @@ def build_benefits_summary_pdf(customer_name, customer_code, family_tables):
         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
         from reportlab.lib.units import mm
         from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, PageBreak, KeepTogether
+        from reportlab.graphics.shapes import Drawing
+        from reportlab.graphics.barcode.qr import QrCodeWidget
     except ModuleNotFoundError:
         return None
     buf=io.BytesIO(); styles=getSampleStyleSheet(); blue=colors.HexColor('#0084bb'); pale=colors.HexColor('#cceaf6')
@@ -5968,6 +5970,8 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         from reportlab.lib.enums import TA_RIGHT,TA_LEFT
         from reportlab.lib.units import mm
         from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, PageBreak
+        from reportlab.graphics.shapes import Drawing
+        from reportlab.graphics.barcode.qr import QrCodeWidget
     except ModuleNotFoundError: return None
     buf=io.BytesIO(); styles=getSampleStyleSheet(); blue=colors.HexColor('#0084bb'); pale=colors.HexColor('#cceaf6')
     doc=SimpleDocTemplate(buf,pagesize=A4,rightMargin=12*mm,leftMargin=12*mm,topMargin=10*mm,bottomMargin=12*mm)
@@ -5997,18 +6001,40 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     # OFFER PAGE
     top2=Table([[clivet_logo,mbt_logo]],colWidths=[92*mm,92*mm]); top2.setStyle(TableStyle([('ALIGN',(0,0),(0,0),'LEFT'),('ALIGN',(1,0),(1,0),'RIGHT'),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(top2); story.append(Spacer(1,8*mm))
     avail=offer_availability_map(); factor=(1-float(discount1)/100)*(1-float(discount2)/100); goods=0
-    data=[[Paragraph('<b>DESCRIZIONE</b>',styles['Normal']),'Q.TÀ',Paragraph('<b>PREZZO NETTO<br/>UNITARIO</b>',styles['Normal']),Paragraph('<b>PREZZO NETTO<br/>TOTALE</b>',styles['Normal'])]]
+    data=[['N.','Q.TÀ','CODICE','MODELLO',Paragraph('<b>DESCRIZIONE SINTETICA</b>',styles['Normal']),Paragraph('<b>NETTO<br/>UNITARIO</b>',styles['Normal']),Paragraph('<b>NETTO<br/>TOTALE</b>',styles['Normal'])]]
     for i,r in enumerate(rows,1):
         net=float(r['price'])*factor; total=net*int(r['qty']); goods+=total; av=avail.get(str(r['code']).strip().upper(),'-')
-        desc=Paragraph(f'<b>{i}&nbsp;&nbsp;&nbsp;{r["code"]}</b><br/>{r["description"]}<br/><font color="#0084bb">Disponibilità: {av}*</font>',styles['BodyText'])
-        data.append([desc,str(r['qty']),euro(net),Paragraph(f'<b>{euro(total)}</b>',styles['Normal'])])
+        model=str(r.get('model') or r.get('description') or '')
+        short_desc=str(r.get('short_description') or r.get('description') or '')
+        data.append([f'{i:02d}',str(r['qty']),str(r['code']),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText']),euro(net),Paragraph(f'<b>{euro(total)}</b>',styles['Normal'])])
     transport_value=goods*float(transport)/100; grand=goods+transport_value+float(mif)
-    if transport_value: data.append([Paragraph('<font color="#0084bb"><b>COSTO TOTALE DEL TRASPORTO</b></font>',styles['Normal']),'','',Paragraph(f'<b>{euro(transport_value)}</b>',styles['Normal'])])
-    if float(mif): data.append([Paragraph('<font color="#0084bb"><b>QUOTA MIF</b></font>',styles['Normal']),'','',Paragraph(f'<b>{euro(float(mif))}</b>',styles['Normal'])])
-    data.append([Paragraph('<font color="#0084bb"><b>Totale</b></font>',styles['Normal']),'','',Paragraph(f'<font color="#0084bb"><b>{euro(grand)}</b></font>',styles['Normal'])])
-    tab=Table(data,repeatRows=1,colWidths=[98*mm,18*mm,32*mm,35*mm]); tab.setStyle(TableStyle([('LINEBELOW',(0,0),(-1,0),.7,colors.black),('VALIGN',(0,0),(-1,-1),'TOP'),('ALIGN',(1,0),(-1,-1),'CENTER'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),('TOPPADDING',(0,1),(-1,-1),4),('BOTTOMPADDING',(0,1),(-1,-1),4),('BACKGROUND',(0,-1),(-1,-1),pale)])); story.append(tab)
+    if transport_value: data.append(['','','','',Paragraph('<font color="#0084bb"><b>COSTO TOTALE DEL TRASPORTO</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(transport_value)}</b>',styles['Normal'])])
+    if float(mif): data.append(['','','','',Paragraph('<font color="#0084bb"><b>QUOTA MIF</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(float(mif))}</b>',styles['Normal'])])
+    data.append(['','','','',Paragraph('<font color="#0084bb"><b>TOTALE NETTO OFFERTA</b></font>',styles['Normal']),'',Paragraph(f'<font color="#0084bb"><b>{euro(grand)}</b></font>',styles['Normal'])])
+    tab=Table(data,repeatRows=1,colWidths=[9*mm,12*mm,24*mm,32*mm,61*mm,24*mm,25*mm]); tab.setStyle(TableStyle([('LINEBELOW',(0,0),(-1,0),.7,colors.black),('VALIGN',(0,0),(-1,-1),'TOP'),('ALIGN',(1,0),(-1,-1),'CENTER'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),('TOPPADDING',(0,1),(-1,-1),4),('BOTTOMPADDING',(0,1),(-1,-1),4),('BACKGROUND',(0,-1),(-1,-1),pale)])); story.append(tab)
     story.append(Spacer(1,5*mm)); story.append(Paragraph('* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.',ParagraphStyle('note',parent=styles['BodyText'],fontSize=8)))
     if notes: story += [Spacer(1,4*mm),Paragraph('<b>Note</b><br/>'+notes,styles['BodyText'])]
+    # SCHEDE PRODOTTO NUMERATE
+    for i,r in enumerate(rows,1):
+        story.append(PageBreak())
+        model=str(r.get('model') or r.get('description') or '')
+        short_desc=str(r.get('short_description') or r.get('description') or '')
+        full_desc=str(r.get('full_description') or r.get('description_complete') or r.get('description') or '')
+        story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
+        story.append(Spacer(1,3*mm))
+        qr=QrCodeWidget(str(r.get('qr_url') or r.get('code') or model)); bounds=qr.getBounds(); qw=bounds[2]-bounds[0]; qh=bounds[3]-bounds[1]
+        qr_drawing=Drawing(34*mm,34*mm,transform=[34*mm/qw,0,0,34*mm/qh,0,0]); qr_drawing.add(qr)
+        product_image=None
+        image_path=str(r.get('image_path') or '')
+        if image_path and os.path.exists(image_path): product_image=Image(image_path,width=48*mm,height=62*mm,kind='proportional')
+        else: product_image=Paragraph('<font color="#888888">Immagine prodotto</font>',styles['BodyText'])
+        left=Table([[product_image],[qr_drawing]],colWidths=[55*mm]); left.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'CENTER'),('VALIGN',(0,0),(-1,-1),'MIDDLE')]))
+        right=[Paragraph(f'<b>{model}</b>',styles['Heading2']),Spacer(1,2*mm),Paragraph(full_desc.replace('\n','<br/>'),ParagraphStyle('full',parent=styles['BodyText'],fontSize=8.5,leading=11))]
+        body=Table([[left,right]],colWidths=[58*mm,125*mm]); body.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2)])); story.append(body)
+        story.append(Spacer(1,5*mm))
+        footer=Table([['Q.TÀ','CODICE','MODELLO','DESCRIZIONE SINTETICA'],[str(r.get('qty',1)),str(r.get('code','')),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText'])]],colWidths=[15*mm,30*mm,43*mm,95*mm])
+        footer.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),pale),('FONTNAME',(0,0),(-1,0),'Helvetica-Bold'),('GRID',(0,0),(-1,-1),.5,colors.grey),('VALIGN',(0,0),(-1,-1),'TOP'),('ALIGN',(0,0),(1,-1),'CENTER')]))
+        story.append(footer)
     doc.build(story); return buf.getvalue()
 
 def next_offer_reference():
