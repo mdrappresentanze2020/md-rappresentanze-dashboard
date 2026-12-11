@@ -4636,9 +4636,11 @@ def availability_page(user):
             df['modello_ufficiale']=df['codice'].map(PRODUCT_MODEL_MAP).fillna('')
             for col in ['descrizione','serie','grandezza']:
                 if col not in df.columns: df[col]=''
-            needle=search.strip().lower()
-            searchable=df[['codice','modello_ufficiale','descrizione','serie','grandezza']].astype(str)
-            matches=df[searchable.apply(lambda col: col.str.lower().str.contains(re.escape(needle),na=False)).any(axis=1)]
+            needle=normalize_product_text(search)
+            searchable=df[['codice','modello_ufficiale','descrizione','serie','grandezza']].astype(str).copy()
+            searchable['modello_listino']=df['codice'].astype(str).map(lambda c:PRODUCT_MODEL_MAP.get(str(c).strip(),''))
+            search_keys=searchable.fillna('').agg(' '.join,axis=1).map(normalize_product_text)
+            matches=df[search_keys.str.contains(needle,na=False,regex=False)]
             if matches.empty:st.warning('Prodotto non trovato oppure non presente nell’ultimo aggiornamento.')
             else:
                 if len(matches)>1:
@@ -5859,6 +5861,10 @@ def current_price_list_bytes():
     asset=load_catalog_asset("price_list_xlsx")
     return bytes(asset["content"]) if asset else base64.b64decode(DEFAULT_PRICE_LIST_XLSX_B64)
 
+def normalize_product_text(value):
+    value=str(value or "").upper().strip()
+    return re.sub(r"[^A-Z0-9]","",value)
+
 @st.cache_data(show_spinner=False, ttl=300)
 def parse_offer_price_list(content):
     df=pd.read_excel(io.BytesIO(content),engine="openpyxl")
@@ -5866,10 +5872,22 @@ def parse_offer_price_list(content):
     if not required.issubset(df.columns):
         raise ValueError("Il file Excel deve contenere CodArt, DesArt1 e PrezzoListino.")
     df=df[["CodArt","DesArt1","PrezzoListino"]].copy()
-    df["CodArt"]=df["CodArt"].fillna("").astype(str).str.replace(r"\\.0$","",regex=True).str.strip()
+    df["CodArt"]=df["CodArt"].fillna("").astype(str).str.replace(r"\.0$","",regex=True).str.strip()
     df["DesArt1"]=df["DesArt1"].fillna("").astype(str).str.strip()
     df["PrezzoListino"]=pd.to_numeric(df["PrezzoListino"],errors="coerce").fillna(0.0)
-    return df[(df["CodArt"]!="") & (df["DesArt1"]!="") & (df["PrezzoListino"]>0)].reset_index(drop=True)
+    df=df[(df["CodArt"]!="") & (df["DesArt1"]!="")].copy()
+    by_code={normalize_product_text(c):i for i,c in zip(df.index,df["CodArt"])}
+    extra=[]
+    for code,model in PRODUCT_MODEL_MAP.items():
+        key=normalize_product_text(code)
+        if key in by_code:
+            i=by_code[key]; desc=str(df.at[i,"DesArt1"] or "").strip()
+            if normalize_product_text(model) not in normalize_product_text(desc): df.at[i,"DesArt1"]=f"{model} - {desc}" if desc else model
+        else: extra.append({"CodArt":str(code),"DesArt1":str(model),"PrezzoListino":0.0})
+    if extra: df=pd.concat([df,pd.DataFrame(extra)],ignore_index=True)
+    df["Modello"]=df["CodArt"].map(lambda c:PRODUCT_MODEL_MAP.get(str(c).strip(),""))
+    df["SearchKey"]=(df["CodArt"].astype(str)+" "+df["DesArt1"].astype(str)+" "+df["Modello"].astype(str)).map(normalize_product_text)
+    return df.drop_duplicates(subset=["CodArt"],keep="first").reset_index(drop=True)
 
 def catalog_management_page(user):
     if user.get("role")!="admin":
@@ -6074,9 +6092,9 @@ def user_offer_page(user):
     query=st.text_input("Cerca prodotto per codice o descrizione",key="offer_search")
     filtered=df
     if query.strip():
-        q=query.strip().lower(); filtered=df[df["CodArt"].str.lower().str.contains(q,na=False)|df["DesArt1"].str.lower().str.contains(q,na=False)]
+        q=normalize_product_text(query); filtered=df[df["SearchKey"].str.contains(q,na=False,regex=False)]
     filtered=filtered.head(100)
-    options=[f"{r.CodArt} | {r.DesArt1} | {euro(float(r.PrezzoListino))}" for r in filtered.itertuples()]
+    options=[f"{r.CodArt} | {r.DesArt1} | "+(euro(float(r.PrezzoListino)) if float(r.PrezzoListino)>0 else "prezzo da definire") for r in filtered.itertuples()]
     if options:
         selected=st.selectbox("Prodotto",options,key="offer_product")
         idx=options.index(selected); row=filtered.iloc[idx]
@@ -6193,9 +6211,9 @@ def admin_offer_page(user):
     query=st.text_input("Cerca prodotto per codice o descrizione",key="offer_search")
     filtered=df
     if query.strip():
-        q=query.strip().lower(); filtered=df[df["CodArt"].str.lower().str.contains(q,na=False)|df["DesArt1"].str.lower().str.contains(q,na=False)]
+        q=normalize_product_text(query); filtered=df[df["SearchKey"].str.contains(q,na=False,regex=False)]
     filtered=filtered.head(100)
-    options=[f"{r.CodArt} | {r.DesArt1} | {euro(float(r.PrezzoListino))}" for r in filtered.itertuples()]
+    options=[f"{r.CodArt} | {r.DesArt1} | "+(euro(float(r.PrezzoListino)) if float(r.PrezzoListino)>0 else "prezzo da definire") for r in filtered.itertuples()]
     if options:
         selected=st.selectbox("Prodotto",options,key="offer_product")
         idx=options.index(selected); row=filtered.iloc[idx]
@@ -6226,23 +6244,18 @@ def admin_offer_page(user):
                 imported=pd.read_csv(upload) if upload.name.lower().endswith(".csv") else pd.read_excel(upload)
                 normalized={str(c).strip().lower():c for c in imported.columns}
                 code_col=next((normalized[k] for k in normalized if k in {"codice","codart","code","articolo"}),None)
-                desc_col=next((normalized[k] for k in normalized if k in {"descrizione","description","sigla","modello","prodotto"}),None)
+                desc_col=next((normalized[k] for k in normalized if k in {"descrizione","description","sigla","modello","model","prodotto"}),None)
                 qty_col=next((normalized[k] for k in normalized if k in {"quantità","quantita","qty","qta"}),None)
                 if code_col is None and desc_col is None: raise ValueError("Serve almeno una colonna Codice oppure Descrizione/Sigla.")
-                catalog=df.copy(); catalog["_code"]=catalog["CodArt"].astype(str).str.strip().str.upper(); catalog["_desc"]=catalog["DesArt1"].astype(str).str.strip().str.lower()
+                catalog=df.copy(); catalog["_code"]=catalog["CodArt"].map(normalize_product_text); catalog["_desc"]=catalog["SearchKey"]
                 added=0; missing=[]; ambiguous=[]
                 for _,ir in imported.iterrows():
-                    code=str(ir.get(code_col,"") if code_col else "").strip().upper()
-                    desc=str(ir.get(desc_col,"") if desc_col else "").strip().lower()
+                    code=normalize_product_text(ir.get(code_col,"") if code_col else "")
+                    desc=normalize_product_text(ir.get(desc_col,"") if desc_col else "")
                     qty=max(1,int(float(ir.get(qty_col,1) or 1))) if qty_col else 1
                     matches=catalog[catalog["_code"]==code] if code and code!="NAN" else catalog.iloc[0:0]
                     if matches.empty and desc and desc!="nan":
-                        words=[w for w in re.split(r"[^a-zA-Z0-9]+",desc) if len(w)>=2]
-                        mask=catalog["_desc"].str.contains(re.escape(desc),case=False,na=False)
-                        if not mask.any() and words:
-                            mask=pd.Series(True,index=catalog.index)
-                            for w in words: mask=mask & catalog["_desc"].str.contains(re.escape(w),case=False,na=False)
-                        matches=catalog[mask]
+                        matches=catalog[catalog["_desc"].str.contains(desc,na=False,regex=False)]
                     label=code or desc
                     if len(matches)==1:
                         row=matches.iloc[0]; st.session_state.offer_cart.append({"code":str(row["CodArt"]),"description":str(row["DesArt1"]),"price":float(row["PrezzoListino"]),"qty":qty}); added+=1
