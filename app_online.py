@@ -5895,8 +5895,15 @@ def parse_offer_price_list(content):
         vrf_rows=load_order_price_list("VRF") or []
     except Exception:
         vrf_rows=[]
-    vrf_by_code={normalize_product_text(r.get("product_code","")):r for r in vrf_rows if str(r.get("product_code","")).strip()}
-    vrf_by_model={normalize_product_text(r.get("model","")):r for r in vrf_rows if str(r.get("model","")).strip()}
+    # load_order_price_list restituisce righe indicizzabili sia come dict sia come tuple/list.
+    def _vrf_value(r,key,pos):
+        if hasattr(r,"get"):
+            return r.get(key,"")
+        if isinstance(r,(list,tuple)) and len(r)>pos:
+            return r[pos]
+        return ""
+    vrf_by_code={normalize_product_text(_vrf_value(r,"product_code",0)):r for r in vrf_rows if str(_vrf_value(r,"product_code",0)).strip()}
+    vrf_by_model={normalize_product_text(_vrf_value(r,"model",1)):r for r in vrf_rows if str(_vrf_value(r,"model",1)).strip()}
     for i,row in df.iterrows():
         code_key=normalize_product_text(row.get("CodArt",""))
         model_key=normalize_product_text(row.get("Modello","") or row.get("DesArt1",""))
@@ -5904,10 +5911,10 @@ def parse_offer_price_list(content):
         if not match and model_key:
             match=next((v for k,v in vrf_by_model.items() if k and (k in model_key or model_key in k)),None)
         if match:
-            price=float(match.get("list_price") or 0)
+            price=float(_vrf_value(match,"list_price",3) or 0)
             if price>0: df.at[i,"PrezzoListino"]=price
-            if match.get("model"): df.at[i,"Modello"]=str(match.get("model"))
-            if match.get("description"): df.at[i,"DesArt1"]=str(match.get("description"))
+            if _vrf_value(match,"model",1): df.at[i,"Modello"]=str(_vrf_value(match,"model",1))
+            if _vrf_value(match,"description",2): df.at[i,"DesArt1"]=str(_vrf_value(match,"description",2))
     df["SearchKey"]=(df["CodArt"].astype(str)+" "+df["DesArt1"].astype(str)+" "+df["Modello"].astype(str)).map(normalize_product_text)
     return df.drop_duplicates(subset=["CodArt"],keep="first").reset_index(drop=True)
 
