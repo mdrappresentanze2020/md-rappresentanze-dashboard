@@ -46,7 +46,7 @@ html,body,[class*="css"],.stApp,.stApp *{font-family:"Aptos Display","Aptos","Se
 html,body,button,input,textarea,select,[data-testid="stMetric"],[data-testid="stMetric"] *{font-family:"Aptos Display","Aptos","Segoe UI",Arial,sans-serif!important}
 [data-testid="stMain"] *,[data-testid="stSidebar"] *,[data-testid="stMetric"] *,[data-testid="stDataFrame"] *{font-family:"Aptos Display","Aptos","Segoe UI",Arial,sans-serif!important}
 [data-testid="stMetricDelta"],[data-testid="stMetricDelta"] *{color:#ffffff!important}
-[data-testid="stMetricDelta"]{background:#2c2925!important;border-radius:999px!important;padding:2px 8px!important;width:max-content!important}
+[data-testid="stMetricDelta"]{background:#eef8fc!important;border-radius:999px!important;padding:2px 8px!important;width:max-content!important}
 [data-testid="stMetricDelta"] p,[data-testid="stMetricDelta"] span,[data-testid="stMetricDelta"] svg,[data-testid="stMetricDelta"] div{color:#ffffff!important;fill:#ffffff!important;-webkit-text-fill-color:#ffffff!important;opacity:1!important}
 .stApp{background:#f7f7f7;color:#202124}.block-container{padding-top:3.6rem;max-width:1500px}
 [data-testid="stHeader"]{background:#087dac}
@@ -105,7 +105,7 @@ div[data-testid="stForm"]{border:1px solid #f2b66d;border-radius:10px;padding:14
 [data-testid="stForm"] input{color:#000000!important;background:#ffffff!important;-webkit-text-fill-color:#000000!important}
 [data-testid="stForm"] input::placeholder{color:#6b7280!important;opacity:1!important}
 [data-testid="stForm"] [data-testid="stTextInput"] div{color:#000000!important}
-.family-grid-header{display:grid;grid-template-columns:2.2fr 1.1fr 1.1fr 1.1fr 1.6fr;background:#2c2925;color:#fff;border:1px solid #f28c45;border-bottom:0;border-radius:9px 9px 0 0;overflow:hidden;font-weight:700}
+.family-grid-header{display:grid;grid-template-columns:2.2fr 1.1fr 1.1fr 1.1fr 1.6fr;background:#eef8fc;color:#17212b;border:1px solid #f28c45;border-bottom:0;border-radius:9px 9px 0 0;overflow:hidden;font-weight:700}
 .family-grid-header>div{padding:11px 12px;border-right:1px solid #4a4640}.family-grid-header>div:last-child{border-right:0}
 .family-grid-row{display:grid;grid-template-columns:2.2fr 1.1fr 1.1fr 1.1fr 1.6fr;border-left:1px solid #cfd3d8;border-right:1px solid #cfd3d8;border-top:1px solid #cfd3d8;background:#fff;min-height:64px;align-items:center}
 .family-grid-row.last{border-bottom:1px solid #cfd3d8;border-radius:0 0 9px 9px}.family-grid-cell{padding:10px 12px;border-right:1px solid #cfd3d8;min-height:63px;display:flex;align-items:center}.family-grid-cell:last-child{border-right:0}.family-grid-cell strong{font-weight:800;color:#202124!important}
@@ -127,7 +127,7 @@ div[data-testid="stForm"]{border:1px solid #f2b66d;border-radius:10px;padding:14
   .family-grid-header{display:none!important}
   .family-grid-row{display:grid!important;grid-template-columns:1fr 1fr!important;border:1px solid #cfd3d8!important;border-radius:10px!important;margin:10px 0!important;overflow:hidden!important;min-height:auto!important}
   .family-grid-cell{min-height:48px!important;padding:9px 10px!important;border-right:0!important;border-bottom:1px solid #e2e5e9!important;display:block!important}
-  .family-grid-cell:nth-child(1){grid-column:1/-1;background:#2c2925;color:#fff!important}
+  .family-grid-cell:nth-child(1){grid-column:1/-1;background:#eef8fc;color:#17212b!important}
   .family-grid-cell:nth-child(1) strong{color:#fff!important}
   .family-grid-cell:nth-child(2)::before{content:"Spedito";display:block;font-size:12px;color:#6b7280;font-weight:700}
   .family-grid-cell:nth-child(3)::before{content:"Da spedire";display:block;font-size:12px;color:#6b7280;font-weight:700}
@@ -153,7 +153,7 @@ div[data-testid="stForm"]{border:1px solid #f2b66d;border-radius:10px;padding:14
 [data-testid="stAlert"] svg{fill:#ffffff!important;color:#ffffff!important}
 
 /* Contrasto menu laterale, selectbox, expander e avvisi */
-[data-testid="stSidebar"] [data-baseweb="select"] > div{background:#2c2925!important;border-color:#d54b58!important;color:#ffffff!important}
+[data-testid="stSidebar"] [data-baseweb="select"] > div{background:#eef8fc!important;border-color:#d54b58!important;color:#ffffff!important}
 [data-testid="stSidebar"] [data-baseweb="select"] span,
 [data-testid="stSidebar"] [data-baseweb="select"] div,
 [data-testid="stSidebar"] [data-baseweb="select"] input{color:#ffffff!important;-webkit-text-fill-color:#ffffff!important}
@@ -4649,14 +4649,25 @@ def availability_page(user):
                     labels={f"{r.get('codice','')} · {r.get('modello_ufficiale') or (str(r.get('serie',''))+' '+str(r.get('grandezza',''))).strip()}":i for i,r in matches.iterrows()}
                     row=matches.loc[labels[st.selectbox('Seleziona il prodotto',list(labels.keys()))]]
                 else:row=matches.iloc[0]
-                date_cols=[c for c in df.columns if re.fullmatch(r'\d{2}/\d{2}',str(c))]
+                date_cols=[c for c in df.columns if re.fullmatch(r'\d{2}/\d{2}(?:/\d{4})?',str(c).strip())]
                 quantities=[]
+                today_dt=datetime.now().date()
                 for c in date_cols:
                     try:q=int(float(str(row.get(c,0)).replace(',','.')))
                     except Exception:q=0
-                    quantities.append((c,q))
-                available=[(d,q) for d,q in quantities if q>0]
-                first_four=available[:4]
+                    if q<=0: continue
+                    parsed=None
+                    for fmt in ('%d/%m/%Y','%d/%m'):
+                        try:
+                            parsed=datetime.strptime(str(c).strip(),fmt).date()
+                            if fmt=='%d/%m':
+                                parsed=parsed.replace(year=today_dt.year)
+                                if parsed<today_dt: parsed=parsed.replace(year=today_dt.year+1)
+                            break
+                        except Exception: pass
+                    if parsed is not None and parsed>=today_dt: quantities.append((parsed,str(c),q))
+                available=sorted(quantities,key=lambda x:x[0])
+                first_four=[(label,q) for _,label,q in available[:4]]
                 code=str(row.get('codice','')).strip()
                 fallback_model=f"{row.get('serie','')} {row.get('grandezza','')}".strip()
                 model=str(row.get('modello_ufficiale') or fallback_model or row.get('descrizione','')).strip()
@@ -6252,11 +6263,18 @@ def offer_availability_map():
                 continue
             if qty<=0: continue
             parsed=None
-            for fmt in ('%d/%m/%Y','%d/%m','%Y-%m-%d'):
+            if hasattr(key,'date') and not isinstance(key,str):
+                try: parsed=key.date()
+                except Exception: pass
+            key_text=str(key).strip()
+            for fmt in ('%d/%m/%Y','%d/%m','%Y-%m-%d','%Y-%m-%d %H:%M:%S'):
+                if parsed is not None: break
                 try:
-                    parsed=datetime.strptime(str(key).strip(),fmt).date()
-                    if fmt=='%d/%m': parsed=parsed.replace(year=today_dt.year)
-                    break
+                    parsed=datetime.strptime(key_text,fmt).date()
+                    if fmt=='%d/%m':
+                        parsed=parsed.replace(year=today_dt.year)
+                        if parsed<today_dt:
+                            parsed=parsed.replace(year=today_dt.year+1)
                 except Exception: pass
             if parsed is not None and parsed>=today_dt: choices.append((parsed,qty))
         if choices:
