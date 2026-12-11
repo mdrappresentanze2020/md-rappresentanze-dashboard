@@ -4679,9 +4679,12 @@ def availability_page(user):
                     st.markdown(f'''<div class="availability-mobile-table-wrap"><table class="availability-mobile-table"><thead><tr><th>Data</th><th>Quantità disponibile</th></tr></thead><tbody>{availability_rows}</tbody></table></div>''',unsafe_allow_html=True)
                 else:st.error('Prodotto non disponibile nelle date pubblicate.')
                 now=datetime.now();today=now.strftime('%d/%m')
-                today_qty=next((q for d,q in quantities if d==today),0)
-                booking_date=today
-                booking_qty=today_qty
+                today_qty=next((q for parsed,label,q in available if parsed==now.date()),0)
+                if available:
+                    first_parsed,booking_date,booking_qty=available[0]
+                else:
+                    booking_date=today
+                    booking_qty=0
                 is_past=False
                 if booking_date:
                     try:is_past=datetime.strptime(f"{booking_date}/{now.year}",'%d/%m/%Y').date()<now.date()
