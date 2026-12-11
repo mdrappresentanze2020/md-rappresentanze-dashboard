@@ -5962,7 +5962,7 @@ def parse_offer_price_list(content):
 def catalog_management_page(user):
     if user.get("role")!="admin":
         st.error("Sezione riservata esclusivamente all'amministratore."); st.stop()
-    st.title("Gestione listini USER")
+    st.title("Database offerte")
     st.info("Carica qui le nuove versioni. Al salvataggio sostituiscono immediatamente quelle pubblicate.")
     for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_content_xlsx","Database descrizioni, immagini e QR code",["xlsx"])]:
         current=load_catalog_asset(key)
@@ -6633,11 +6633,11 @@ with st.sidebar:
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
             "Ordini e logistica":["Disponibilità","Crea offerta Admin","Richieste prenotazione","Richiesta di offerta","Ordini Clienti","Conferme Ordine","DDT"],
-            "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Aggiorna dati"],
+            "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Database offerte","Aggiorna dati"],
             "NEWS":["Gestione News"],
             "Appuntamenti":["Richiesta appuntamento"],
             "Accordi commerciali":["Accordi commerciali"],
-            "Amministrazione / Sistema":["Stato sincronizzazione Clivet","Gestione PDF conferme","Gestione listini USER","Test notifica Resend"],
+            "Amministrazione / Sistema":["Stato sincronizzazione Clivet","Gestione PDF conferme","Test notifica Resend"],
         }
     else:
         menu_groups={
@@ -6677,7 +6677,7 @@ if page=="Conferme Ordine": document_archive_page(user,"conferma");st.stop()
 if page=="DDT": document_archive_page(user,"ddt");st.stop()
 if page=="Le mie offerte": offers_page(user,False);st.stop()
 if page=="Offerte cliente": offers_page(user,True);st.stop()
-if page=="Gestione listini USER": catalog_management_page(user);st.stop()
+if page=="Database offerte": catalog_management_page(user);st.stop()
 if page=="Listini": user_catalogs_page(user);st.stop()
 if page=="Crea offerta Admin": admin_offer_page(user);st.stop()
 if page=="Crea offerta": user_offer_page(user);st.stop()
