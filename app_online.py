@@ -4667,8 +4667,8 @@ def availability_page(user):
                 else:st.error('Prodotto non disponibile nelle date pubblicate.')
                 now=datetime.now();today=now.strftime('%d/%m')
                 today_qty=next((q for d,q in quantities if d==today),0)
-                booking_date=today if today_qty>0 else (first_four[0][0] if first_four else '')
-                booking_qty=today_qty if today_qty>0 else (first_four[0][1] if first_four else 0)
+                booking_date=today
+                booking_qty=today_qty
                 is_past=False
                 if booking_date:
                     try:is_past=datetime.strptime(f"{booking_date}/{now.year}",'%d/%m/%Y').date()<now.date()
@@ -4693,6 +4693,8 @@ def availability_page(user):
                         st.session_state['sidebar_selected_page']='Disponibilità'
                         st.session_state['availability_cart_notice']='Prodotto aggiunto al carrello.'
                         st.rerun()
+                else:
+                    st.warning("Prodotto non disponibile alla data odierna: prenotazione non consentita.")
     with tab_cart:
         cart=st.session_state[cart_key]
         if not cart:st.info('Il carrello prenotazioni è vuoto.')
@@ -6009,29 +6011,35 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     if notes: story += [Spacer(1,4*mm),Paragraph('<b>Note</b><br/>'+notes,styles['BodyText'])]
     doc.build(story); return buf.getvalue()
 
+def next_offer_reference():
+    ensure_saved_offers_table()
+    with db_connection().session as session:
+        value=session.execute(text("SELECT COALESCE(MAX(id),0)+1 FROM saved_offers")).scalar() or 1
+    return f"OFF-{int(value):06d}"
+
+def read_offer_import_file(upload):
+    if upload.name.lower().endswith(".csv"): return pd.read_csv(upload)
+    raw=upload.getvalue(); book=pd.ExcelFile(io.BytesIO(raw),engine="openpyxl")
+    for sheet in book.sheet_names:
+        preview=pd.read_excel(io.BytesIO(raw),sheet_name=sheet,header=None,engine="openpyxl")
+        for idx,row in preview.head(30).iterrows():
+            headers={str(v).strip().lower() for v in row.tolist() if pd.notna(v)}
+            if headers & {"model","modello","codice","codart","code","articolo"}:
+                return pd.read_excel(io.BytesIO(raw),sheet_name=sheet,header=int(idx),engine="openpyxl")
+    raise ValueError("Nessun foglio con intestazioni Model/Modello/Codice trovato.")
+
 def offer_availability_map():
-    try:
-        records,_=load_availability_data()
-    except Exception:
-        return {}
-    result={}
-    today=datetime.now().strftime('%d/%m')
+    try: records,_=load_availability_data()
+    except Exception: return {}
+    result={}; today=datetime.now().strftime('%d/%m')
     for r in records or []:
         code=str(r.get('codice','')).strip().replace('.0','').upper()
         if not code: continue
-        date_cols=[k for k in r.keys() if re.fullmatch(r'\d{2}/\d{2}',str(k))]
-        ordered=[]
-        if today in date_cols: ordered.append(today)
-        ordered += [k for k in date_cols if k!=today]
-        found=None
-        for date_key in ordered:
-            try: qty=int(float(str(r.get(date_key,0)).replace(',','.')))
-            except Exception: qty=0
-            if qty>0:
-                found=f'{qty} al {date_key}' if date_key!=today else f'{qty} oggi'
-                break
-        result[code]=found or 'Non disponibile'
+        try: qty=int(float(str(r.get(today,0)).replace(',','.')))
+        except Exception: qty=0
+        result[code]=f"{qty} oggi" if qty>0 else "Non disponibile oggi"
     return result
+
 
 def ensure_offer_store():
     with db_connection().session as session:
@@ -6088,7 +6096,7 @@ def user_offer_page(user):
     editing=st.session_state.get("editing_offer_data") or {}
     customer_name=st.text_input("Cliente / destinatario offerta",value=editing.get("customer_name") or default_customer,key="offer_customer")
     customer_address=st.text_area("Riferimenti cliente / indirizzo",value=editing.get("customer_address") or "",placeholder="Indirizzo, CAP, città, referente, telefono o e-mail",key="offer_address",height=90)
-    reference=st.text_input("Riferimento offerta",value=f"OFF-{datetime.now().strftime('%Y%m%d-%H%M')}",key="offer_reference")
+    reference=st.text_input("Riferimento offerta",value=next_offer_reference(),key="offer_reference")
     query=st.text_input("Cerca prodotto per codice o descrizione",key="offer_search")
     filtered=df
     if query.strip():
@@ -6234,7 +6242,7 @@ def admin_offer_page(user):
     if selected_client.get("email"): contact_parts.append(str(selected_client["email"]))
     automatic_address="\n".join([p for p in address_parts if p]+contact_parts)
     customer_address=st.text_area("Riferimenti cliente / indirizzo",value=automatic_address,key=f"admin_offer_address_{selected_id}",height=100)
-    reference=st.text_input("Riferimento offerta",value=f"OFF-{{datetime.now().strftime('%Y%m%d-%H%M')}}",key="admin_offer_reference")
+    reference=st.text_input("Riferimento offerta",value=next_offer_reference(),key="admin_offer_reference")
     query=st.text_input("Cerca prodotto per codice o descrizione",key="offer_search")
     filtered=df
     if query.strip():
@@ -6268,7 +6276,7 @@ def admin_offer_page(user):
         upload=st.file_uploader("Carica file Excel o CSV: può contenere Codice oppure Descrizione/Sigla, più la Quantità",type=["xlsx","xls","csv"],key="offer_excel_upload")
         if upload is not None and st.button("Importa prodotti",key="offer_import_excel"):
             try:
-                imported=pd.read_csv(upload) if upload.name.lower().endswith(".csv") else pd.read_excel(upload)
+                imported=read_offer_import_file(upload)
                 normalized={str(c).strip().lower():c for c in imported.columns}
                 code_col=next((normalized[k] for k in normalized if k in {"codice","codart","code","articolo"}),None)
                 desc_col=next((normalized[k] for k in normalized if k in {"descrizione","description","sigla","modello","model","prodotto"}),None)
