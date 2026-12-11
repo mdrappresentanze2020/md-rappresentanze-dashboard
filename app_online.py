@@ -5891,8 +5891,8 @@ def catalog_management_page(user):
             st.success(f"{label} aggiornato correttamente."); st.rerun()
 
 def user_catalogs_page(user):
-    if user.get("role")!="availability_only":
-        st.error("Sezione disponibile soltanto negli accessi USER."); st.stop()
+    if user.get("role") not in {"availability_only","admin"}:
+        st.error("Sezione disponibile agli amministratori e agli accessi USER."); st.stop()
     st.title("Listini Clivet")
     st.caption("Per ridurre il traffico dati viene caricato un solo listino alla volta.")
     choice=st.radio("Scegli il listino",["HOME","SPLIT"],horizontal=True,key="catalog_choice")
@@ -6019,7 +6019,7 @@ def ensure_offer_store():
     with db_connection().session as session:
         session.execute(text("""CREATE TABLE IF NOT EXISTS saved_offers(id SERIAL PRIMARY KEY,customer_code TEXT NOT NULL,created_by TEXT NOT NULL,reference TEXT NOT NULL,payload_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'Bozza',created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")); session.commit()
 
-def save_offer_data(user,reference,payload,offer_id=None,status='Bozza'):
+def save_offer_data(offer_owner,reference,payload,offer_id=None,status='Bozza'):
     ensure_offer_store(); code=str(user.get('customer_code','')).strip().upper(); username=str(user.get('username',''))
     with db_connection().session as session:
         if offer_id:
@@ -6066,6 +6066,12 @@ def user_offer_page(user):
     try: df=parse_offer_price_list(current_price_list_bytes())
     except Exception as exc: st.error(f"Listino prodotti non disponibile: {exc}"); st.stop()
     customer_code,default_customer=offer_customer_identity(user)
+    offer_owner=dict(user)
+    if user.get("role")=="admin":
+        client_codes=sorted(CLIENTS.keys(),key=lambda c:CLIENTS.get(c,{}).get("name",c))
+        customer_code=st.selectbox("Cliente dell'offerta",client_codes,format_func=lambda c:f"{CLIENTS.get(c,{}).get('name',c)} ({c})",key="admin_offer_customer")
+        default_customer=CLIENTS.get(customer_code,{}).get("name",customer_code)
+        offer_owner["customer_code"]=customer_code
     st.session_state.setdefault("offer_cart",[])
     editing=st.session_state.get("editing_offer_data") or {}
     customer_name=st.text_input("Cliente / destinatario offerta",value=editing.get("customer_name") or default_customer,key="offer_customer")
@@ -6087,6 +6093,41 @@ def user_offer_page(user):
             st.session_state.offer_cart.append({"code":row["CodArt"],"description":row["DesArt1"],"price":float(row["PrezzoListino"]),"qty":int(qty)})
             st.rerun()
     else: st.warning("Nessun prodotto trovato.")
+    st.markdown("### Inserimento alternativo prodotti")
+    tab_manual,tab_excel=st.tabs(["Prodotto libero","Carica Excel"])
+    with tab_manual:
+        c1,c2,c3,c4=st.columns([1.2,3,1,1])
+        free_code=c1.text_input("Codice",key="offer_free_code")
+        free_desc=c2.text_input("Descrizione",key="offer_free_desc")
+        free_qty=c3.number_input("Quantità",min_value=1,value=1,step=1,key="offer_free_qty")
+        free_price=c4.number_input("Prezzo unitario",min_value=0.0,value=0.0,step=1.0,key="offer_free_price")
+        if st.button("Aggiungi prodotto libero",key="offer_add_free"):
+            if not free_code.strip() or not free_desc.strip(): st.error("Inserisci almeno codice e descrizione.")
+            else:
+                st.session_state.offer_cart.append({"code":free_code.strip(),"description":free_desc.strip(),"price":float(free_price),"qty":int(free_qty)})
+                st.rerun()
+    with tab_excel:
+        upload=st.file_uploader("Carica file Excel o CSV con colonne Codice e Quantità",type=["xlsx","xls","csv"],key="offer_excel_upload")
+        if upload is not None and st.button("Importa prodotti",key="offer_import_excel"):
+            try:
+                imported=pd.read_csv(upload) if upload.name.lower().endswith(".csv") else pd.read_excel(upload)
+                normalized={str(c).strip().lower():c for c in imported.columns}
+                code_col=next((normalized[k] for k in normalized if k in {"codice","codart","code","articolo"}),None)
+                qty_col=next((normalized[k] for k in normalized if k in {"quantità","quantita","qty","qta"}),None)
+                if code_col is None: raise ValueError("Manca la colonna Codice.")
+                catalog={str(r.CodArt).strip().upper():r for r in df.itertuples()}
+                added=0; missing=[]
+                for _,ir in imported.iterrows():
+                    code=str(ir.get(code_col,"") or "").strip().upper()
+                    if not code or code=="NAN": continue
+                    qty=max(1,int(float(ir.get(qty_col,1) or 1))) if qty_col else 1
+                    row=catalog.get(code)
+                    if row is None: missing.append(code); continue
+                    st.session_state.offer_cart.append({"code":str(row.CodArt),"description":str(row.DesArt1),"price":float(row.PrezzoListino),"qty":qty}); added+=1
+                st.success(f"Importati {added} prodotti.")
+                if missing: st.warning("Codici non trovati: "+", ".join(missing[:30]))
+                if added: st.rerun()
+            except Exception as exc: st.error(f"Importazione non riuscita: {exc}")
     if st.session_state.offer_cart:
         st.subheader("Condizioni economiche")
         d1,d2,tr,mi=st.columns(4)
@@ -6114,8 +6155,8 @@ def user_offer_page(user):
             st.session_state.offer_cart=[]; st.rerun()
         notes=st.text_area("Note dell'offerta",key="offer_notes")
         payload={"customer_name":customer_name,"customer_address":customer_address,"notes":notes,"discount1":discount1,"discount2":discount2,"transport":transport,"mif":mif,"rows":st.session_state.offer_cart}
-        if st.button("Salva offerta",type="primary",key="save_offer"):
-            oid=save_offer_data(user,reference,payload,st.session_state.get("editing_offer_id"),"Bozza"); st.session_state["editing_offer_id"]=oid; st.success("Offerta salvata.")
+        if st.button("Salva come bozza",type="primary",key="save_offer"):
+            oid=save_offer_data(user,reference,payload,st.session_state.get("editing_offer_id"),"Bozza"); st.session_state["editing_offer_id"]=oid; st.success("Bozza salvata.")
         pdf=build_offer_pdf(customer_name,customer_address,reference,notes,st.session_state.offer_cart,discount1,discount2,transport,mif)
         if pdf is None:
             st.error("Generazione PDF non disponibile: manca reportlab nell'ambiente Streamlit.")
@@ -6299,7 +6340,7 @@ with st.sidebar:
     else:
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
-            "Ordini e logistica":["Disponibilità","Richieste prenotazione","Richiesta di offerta","Offerte cliente","Conferme Ordine","DDT","Invia Ordine"],
+            "Ordini e logistica":["Disponibilità","Crea offerta","Richieste prenotazione","Richiesta di offerta","Offerte cliente","Conferme Ordine","DDT","Invia Ordine"],
             "NEWS":["News e comunicazioni"],
             "Appuntamenti":["Richiesta appuntamento"],
             "Accordi commerciali":["Accordi commerciali"],
