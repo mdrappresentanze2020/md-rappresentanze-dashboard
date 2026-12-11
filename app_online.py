@@ -6059,8 +6059,8 @@ def offer_customer_identity(user):
     return code,name
 
 def user_offer_page(user):
-    if user.get("role")!="availability_only":
-        st.error("Sezione disponibile soltanto negli accessi USER."); st.stop()
+    if user.get("role")!="admin":
+        st.error("Sezione riservata all'amministratore."); st.stop()
     st.title("Crea offerta")
     st.caption("Seleziona i prodotti, applica gli sconti e genera il PDF con i soli prezzi netti.")
     try: df=parse_offer_price_list(current_price_list_bytes())
@@ -6325,7 +6325,7 @@ with st.sidebar:
         st.rerun()
     if user.get("role")=="availability_only":
         menu_groups={
-            "Consultazione":["Disponibilità","Listini","Crea offerta","Le mie offerte"],
+            "Consultazione":["Disponibilità","Listini","Le mie offerte"],
         }
     elif user.get("role")=="admin":
         menu_groups={
