@@ -5881,21 +5881,49 @@ def parse_product_content_database(content):
     sheet_models={}
     for ws in wb.worksheets:
         models=[]
+        is_archive=normalize_product_text(ws.title)=="ARCHIVIOIMMAGINI"
         for row in range(1,ws.max_row+1):
-            model=str(ws.cell(row,3).value or "").strip()
-            code=str(ws.cell(row,4).value or "").strip()
-            short=model
-            full=""
+            if is_archive:
+                model=str(ws.cell(row,3).value or "").strip()
+                code=str(ws.cell(row,4).value or "").strip().replace(".0","")
+                short=""
+                full=""
+            else:
+                # Nel foglio VRF il modello e' in G, la descrizione breve in F e quella estesa in I.
+                model=str(ws.cell(row,7).value or ws.cell(row,3).value or "").strip()
+                code=str(ws.cell(row,4).value or "").strip().replace(".0","")
+                short=str(ws.cell(row,6).value or ws.cell(row,9).value or "").strip()
+                full=str(ws.cell(row,9).value or ws.cell(row,6).value or "").strip()
             if not model or normalize_product_text(model) in {"MODELLO","DESCRIZIONE"}: continue
             key=normalize_product_text(model)
             if len(key)<4: continue
             rec=records.setdefault(key,{"model":model,"code":code,"short_description":"","full_description":"","product_image_bytes":"","qr_code_bytes":""})
             if code:
-                records.setdefault(normalize_product_text(code),rec)
+                rec["code"]=code
+                records[normalize_product_text(code)]=rec
             if short and len(short)>len(rec["short_description"]): rec["short_description"]=short
             if full and len(full)>len(rec["full_description"]): rec["full_description"]=full
             models.append((row,key))
         sheet_models[ws.title]=models
+
+    # Immagini standard inserite realmente nel foglio ARCHIVIO IMMAGINI.
+    for ws in wb.worksheets:
+        models=sheet_models.get(ws.title,[])
+        for image in getattr(ws,"_images",[]):
+            try:
+                anchor=image.anchor._from
+                row=anchor.row+1
+                col=anchor.col
+                if col not in (0,1): continue
+                candidates=sorted((abs(mrow-row),mkey) for mrow,mkey in models if abs(mrow-row)<=2)
+                if not candidates: continue
+                rec=records.get(candidates[0][1])
+                if not rec: continue
+                raw=image._data()
+                field="product_image_bytes" if col==0 else "qr_code_bytes"
+                rec[field]=base64.b64encode(raw).decode("ascii")
+            except Exception:
+                continue
 
     # Estrae le immagini direttamente dal pacchetto XLSX, inclusi i disegni non letti da openpyxl.
     try:
@@ -6831,3 +6859,11 @@ try:
     if found_code!=code: raise ValueError("Il dataset non corrisponde all'utente collegato.")
     dashboard(data,found_code,name);st.caption(f"Ultimo aggiornamento: {record['updated_at']}")
 except Exception as exc: st.error(f"Errore nella lettura dei dati: {exc}")
+
+# v106: correzione visiva mirata del pannello offerte, senza cambiare la logica desktop/mobile.
+st.markdown("""<style>
+[data-testid="stAppViewContainer"], [data-testid="stMain"], .stApp {background:#f5f7f9 !important;color:#17212b !important;}
+[data-testid="stMainBlockContainer"] {background:#ffffff !important;color:#17212b !important;}
+[data-testid="stMainBlockContainer"] p, [data-testid="stMainBlockContainer"] span, [data-testid="stMainBlockContainer"] label {color:#17212b;}
+[data-testid="stExpander"], [data-testid="stVerticalBlockBorderWrapper"] {background:#ffffff !important;color:#17212b !important;border-color:#dbe5ea !important;}
+</style>""", unsafe_allow_html=True)
