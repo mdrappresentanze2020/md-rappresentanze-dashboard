@@ -6437,18 +6437,33 @@ def admin_offer_page(user):
         tr,mi=st.columns(2)
         transport=tr.number_input("Trasporto (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_transport")
         mif=mi.number_input("Quota MIF (€)",min_value=0.0,value=0.0,step=1.0,key="offer_mif")
-        factor=(1-float(discount1)/100.0)*(1-float(discount2)/100.0)*(1-float(discount3)/100.0)*(1-float(discount4)/100.0)*(1-float(discount5)/100.0)*(1+float(markup)/100.0)
-        view=pd.DataFrame(st.session_state.offer_cart)
-        view["Prezzo netto"]=view["price"]*factor
-        view["Totale netto"]=view["Prezzo netto"]*view["qty"]
+        base_factor=(1-float(discount1)/100.0)*(1-float(discount2)/100.0)*(1-float(discount3)/100.0)*(1-float(discount4)/100.0)*(1-float(discount5)/100.0)
+        default_line_discount=(1-base_factor)*100.0
+        for item in st.session_state.offer_cart:
+            item.setdefault("line_discount",default_line_discount)
         availability_map=offer_availability_map()
-        view["Disponibilità"]=view["code"].astype(str).str.strip().str.upper().map(lambda c:f"{availability_map.get(c,'-')}*")
-        display=view[["code","description","qty","Disponibilità","Prezzo netto","Totale netto"]].rename(columns={"code":"Codice","description":"Descrizione","qty":"Quantità"})
-        st.dataframe(display,use_container_width=True,hide_index=True)
+        edit=pd.DataFrame(st.session_state.offer_cart)
+        edit["Listino unitario"]=pd.to_numeric(edit["price"],errors="coerce").fillna(0.0)
+        edit["Sconto %"]=pd.to_numeric(edit["line_discount"],errors="coerce").fillna(default_line_discount)
+        edit=edit.rename(columns={"code":"Codice","description":"Descrizione","qty":"Quantità"})
+        edit["Disponibilità"]=edit["Codice"].astype(str).str.strip().str.upper().map(lambda c:f"{availability_map.get(c,'-')}*")
+        edited=st.data_editor(edit[["Codice","Descrizione","Quantità","Disponibilità","Listino unitario","Sconto %"]],use_container_width=True,hide_index=True,disabled=["Codice","Descrizione","Disponibilità","Listino unitario"],column_config={"Quantità":st.column_config.NumberColumn(min_value=1,step=1),"Listino unitario":st.column_config.NumberColumn(format="€ %.2f"),"Sconto %":st.column_config.NumberColumn(min_value=0.0,max_value=100.0,step=0.5,format="%.2f %%")},key="offer_rows_editor")
+        for i,row_edit in edited.iterrows():
+            st.session_state.offer_cart[i]["qty"]=int(row_edit["Quantità"])
+            st.session_state.offer_cart[i]["line_discount"]=float(row_edit["Sconto %"])
+        view=pd.DataFrame(st.session_state.offer_cart)
+        view["Listino unitario"]=pd.to_numeric(view["price"],errors="coerce").fillna(0.0)
+        view["Totale listino"]=view["Listino unitario"]*view["qty"]
+        view["Sconto %"]=pd.to_numeric(view["line_discount"],errors="coerce").fillna(default_line_discount)
+        view["Prezzo netto"]=view["Listino unitario"]*(1-view["Sconto %"]/100.0)*(1+float(markup)/100.0)
+        view["Totale netto"]=view["Prezzo netto"]*view["qty"]
+        result=view[["code","description","qty","Listino unitario","Sconto %","Prezzo netto","Totale netto"]].rename(columns={"code":"Codice","description":"Descrizione","qty":"Quantità"})
+        st.dataframe(result,use_container_width=True,hide_index=True,column_config={"Listino unitario":st.column_config.NumberColumn(format="€ %.2f"),"Prezzo netto":st.column_config.NumberColumn(format="€ %.2f"),"Totale netto":st.column_config.NumberColumn(format="€ %.2f")})
         st.caption("* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.")
+        total_listino=float(view["Totale listino"].sum())
         goods_net=float(view["Totale netto"].sum()); transport_value=goods_net*float(transport)/100.0; grand=goods_net+transport_value+float(mif)
-        m1,m2,m3=st.columns(3)
-        m1.metric("Totale prodotti netto",euro(goods_net)); m2.metric(f"Trasporto {float(transport):.2f}% + MIF".replace(".",","),euro(transport_value+float(mif))); m3.metric("Totale offerta",euro(grand))
+        m0,m1,m2,m3=st.columns(4)
+        m0.metric("Listino totale",euro(total_listino)); m1.metric("Totale prodotti netto",euro(goods_net)); m2.metric(f"Trasporto {float(transport):.2f}% + MIF".replace(".",","),euro(transport_value+float(mif))); m3.metric("Totale offerta",euro(grand))
         remove=st.selectbox("Rimuovi una riga",range(len(st.session_state.offer_cart)),format_func=lambda i:f"{st.session_state.offer_cart[i]['code']} - {st.session_state.offer_cart[i]['description']}",key="offer_remove_select")
         a,b=st.columns(2)
         if a.button("Rimuovi riga",key="offer_remove"):
