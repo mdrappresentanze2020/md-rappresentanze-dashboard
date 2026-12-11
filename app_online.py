@@ -6178,8 +6178,15 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         full_desc=str(product_rec.get('full_description') or r.get('full_description') or r.get('description_complete') or r.get('description') or '')
         story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
         story.append(Spacer(1,3*mm))
-        # Non generare QR automaticamente: se il database non fornisce un QR verificato, non mostrarlo.
+        # Usa esclusivamente il QR verificato presente nel database Excel.
         qr_drawing=None
+        qr_b64=str(product_rec.get("qr_code_bytes") or r.get("qr_code_bytes") or "")
+        if qr_b64:
+            try:
+                qr_raw=base64.b64decode(qr_b64)
+                qr_drawing=Image(io.BytesIO(qr_raw),width=28*mm,height=28*mm)
+            except Exception:
+                qr_drawing=None
         product_image=None
         image_b64=str(product_rec.get("product_image_bytes") or r.get("product_image_bytes") or "")
         if image_b64:
@@ -6200,7 +6207,10 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             except Exception:
                 product_image=None
         if product_image is None: product_image=Paragraph('<font color="#888888">Immagine non disponibile</font>',styles['BodyText'])
-        left=Table([[product_image]],colWidths=[55*mm]); left.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'CENTER'),('VALIGN',(0,0),(-1,-1),'MIDDLE')]))
+        visual_rows=[[product_image]]
+        if qr_drawing is not None:
+            visual_rows.extend([[Spacer(1,2*mm)],[qr_drawing],[Paragraph('<font size=7 color="#666666">QR scheda tecnica</font>',styles['BodyText'])]])
+        left=Table(visual_rows,colWidths=[55*mm]); left.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'CENTER'),('VALIGN',(0,0),(-1,-1),'MIDDLE')]))
         right=[Paragraph(f'<b>{model}</b>',styles['Heading2']),Spacer(1,2*mm),Paragraph(full_desc.replace('\n','<br/>'),ParagraphStyle('full',parent=styles['BodyText'],fontSize=8.5,leading=11))]
         body=Table([[left,right]],colWidths=[58*mm,125*mm]); body.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2)])); story.append(body)
         story.append(Spacer(1,5*mm))
@@ -6318,7 +6328,7 @@ def user_offer_page(user):
     if query.strip():
         q=normalize_product_text(query); filtered=df[df["SearchKey"].str.contains(q,na=False,regex=False)]
     filtered=filtered.head(100)
-    options=[f"{r.CodArt} | {r.DesArt1} | "+(euro(float(r.PrezzoListino)) if float(r.PrezzoListino)>0 else "prezzo da definire") for r in filtered.itertuples()]
+    options=[f"{r.CodArt} | {PRODUCT_MODEL_MAP.get(str(r.CodArt).strip(), '')} | {r.DesArt1} | "+(euro(float(r.PrezzoListino)) if float(r.PrezzoListino)>0 else "prezzo da definire") for r in filtered.itertuples()]
     if options:
         selected=st.selectbox("Prodotto",options,key="offer_product")
         idx=options.index(selected); row=filtered.iloc[idx]
@@ -6489,7 +6499,7 @@ def admin_offer_page(user):
     if query.strip():
         q=normalize_product_text(query); filtered=df[df["SearchKey"].str.contains(q,na=False,regex=False)]
     filtered=filtered.head(100)
-    options=[f"{r.CodArt} | {r.DesArt1} | "+(euro(float(r.PrezzoListino)) if float(r.PrezzoListino)>0 else "prezzo da definire") for r in filtered.itertuples()]
+    options=[f"{r.CodArt} | {PRODUCT_MODEL_MAP.get(str(r.CodArt).strip(), '')} | {r.DesArt1} | "+(euro(float(r.PrezzoListino)) if float(r.PrezzoListino)>0 else "prezzo da definire") for r in filtered.itertuples()]
     if options:
         selected=st.selectbox("Prodotto",options,key="offer_product")
         idx=options.index(selected); row=filtered.iloc[idx]
