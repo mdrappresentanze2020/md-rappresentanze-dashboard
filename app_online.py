@@ -6072,8 +6072,8 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     data=[['N.','Q.TÀ','CODICE','MODELLO',Paragraph('<b>DESCRIZIONE SINTETICA</b>',styles['Normal']),Paragraph('<b>NETTO<br/>UNITARIO</b>',styles['Normal']),Paragraph('<b>NETTO<br/>TOTALE</b>',styles['Normal'])]]
     for i,r in enumerate(rows,1):
         line_discount=float(r.get('line_discount',(1-factor)*100.0)); net=float(r['price'])*(1-line_discount/100.0)*(1+float(markup)/100.0); total=net*int(r['qty']); goods+=total; av=avail.get(str(r['code']).strip().upper(),'-')
-        model=str(r.get('model') or r.get('description') or '')
-        short_desc=str(r.get('short_description') or r.get('description') or '')
+        model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or r.get('description') or '')
+        short_desc=str(product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
         data.append([f'{i:02d}',str(r['qty']),str(r['code']),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText']),euro(net),Paragraph(f'<b>{euro(total)}</b>',styles['Normal'])])
     transport_value=goods*float(transport)/100; grand=goods+transport_value+float(mif)
     if transport_value: data.append(['','','','',Paragraph('<font color="#0084bb"><b>COSTO TOTALE DEL TRASPORTO</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(transport_value)}</b>',styles['Normal'])])
@@ -6082,20 +6082,36 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     tab=Table(data,repeatRows=1,colWidths=[9*mm,12*mm,24*mm,32*mm,61*mm,24*mm,25*mm]); tab.setStyle(TableStyle([('LINEBELOW',(0,0),(-1,0),.7,colors.black),('VALIGN',(0,0),(-1,-1),'TOP'),('ALIGN',(1,0),(-1,-1),'CENTER'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),('TOPPADDING',(0,1),(-1,-1),4),('BOTTOMPADDING',(0,1),(-1,-1),4),('BACKGROUND',(0,-1),(-1,-1),pale)])); story.append(tab)
     story.append(Spacer(1,5*mm)); story.append(Paragraph('* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.',ParagraphStyle('note',parent=styles['BodyText'],fontSize=8)))
     if notes: story += [Spacer(1,4*mm),Paragraph('<b>Note</b><br/>'+notes,styles['BodyText'])]
-    # SCHEDE PRODOTTO NUMERATE
+    # SCHEDE PRODOTTO NUMERATE. Recupera sempre i dati dal database pubblicato.
+    content_records={}
+    try:
+        content_asset=load_catalog_asset("product_content_xlsx")
+        if content_asset:
+            content_records=parse_product_content_database(bytes(content_asset["content"]))
+    except Exception:
+        content_records={}
     for i,r in enumerate(rows,1):
+        lookup_keys=[normalize_product_text(r.get("model","")),normalize_product_text(PRODUCT_MODEL_MAP.get(str(r.get("code","")).strip(),"")),normalize_product_text(r.get("description","")),normalize_product_text(r.get("code",""))]
+        product_rec={}
+        for lookup_key in lookup_keys:
+            if lookup_key and lookup_key in content_records:
+                product_rec=content_records[lookup_key]; break
         story.append(PageBreak())
         model=str(r.get('model') or r.get('description') or '')
         short_desc=str(r.get('short_description') or r.get('description') or '')
-        full_desc=str(r.get('full_description') or r.get('description_complete') or r.get('description') or '')
+        full_desc=str(product_rec.get('full_description') or r.get('full_description') or r.get('description_complete') or r.get('description') or '')
         story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
         story.append(Spacer(1,3*mm))
         qr=QrCodeWidget(str(r.get('qr_url') or r.get('code') or model)); bounds=qr.getBounds(); qw=bounds[2]-bounds[0]; qh=bounds[3]-bounds[1]
         qr_drawing=Drawing(34*mm,34*mm,transform=[34*mm/qw,0,0,34*mm/qh,0,0]); qr_drawing.add(qr)
         product_image=None
+        image_b64=str(product_rec.get("product_image_bytes") or r.get("product_image_bytes") or "")
+        if image_b64:
+            try: product_image=Image(io.BytesIO(base64.b64decode(image_b64)),width=48*mm,height=62*mm,kind='proportional')
+            except Exception: product_image=None
         image_path=str(r.get('image_path') or '')
-        if image_path and os.path.exists(image_path): product_image=Image(image_path,width=48*mm,height=62*mm,kind='proportional')
-        else: product_image=Paragraph('<font color="#888888">Immagine prodotto</font>',styles['BodyText'])
+        if product_image is None and image_path and os.path.exists(image_path): product_image=Image(image_path,width=48*mm,height=62*mm,kind='proportional')
+        if product_image is None: product_image=Paragraph('<font color="#888888">Immagine non disponibile</font>',styles['BodyText'])
         left=Table([[product_image],[qr_drawing]],colWidths=[55*mm]); left.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'CENTER'),('VALIGN',(0,0),(-1,-1),'MIDDLE')]))
         right=[Paragraph(f'<b>{model}</b>',styles['Heading2']),Spacer(1,2*mm),Paragraph(full_desc.replace('\n','<br/>'),ParagraphStyle('full',parent=styles['BodyText'],fontSize=8.5,leading=11))]
         body=Table([[left,right]],colWidths=[58*mm,125*mm]); body.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2)])); story.append(body)
@@ -6439,6 +6455,11 @@ def admin_offer_page(user):
         mif=mi.number_input("Quota MIF (€)",min_value=0.0,value=0.0,step=1.0,key="offer_mif")
         base_factor=(1-float(discount1)/100.0)*(1-float(discount2)/100.0)*(1-float(discount3)/100.0)*(1-float(discount4)/100.0)*(1-float(discount5)/100.0)
         default_line_discount=(1-base_factor)*100.0
+        if st.button("Applica sconti a tutte le righe", key="apply_global_discounts", type="primary"):
+            for item in st.session_state.offer_cart:
+                item["line_discount"]=default_line_discount
+            st.success(f"Sconto totale {default_line_discount:.2f}% applicato a tutte le righe.".replace(".",","))
+            st.rerun()
         for item in st.session_state.offer_cart:
             item.setdefault("line_discount",default_line_discount)
         availability_map=offer_availability_map()
@@ -6474,8 +6495,11 @@ def admin_offer_page(user):
             st.session_state.offer_cart=[]; st.rerun()
         notes=st.text_area("Note dell'offerta",key="offer_notes")
         payload={"customer_name":customer_name,"customer_address":customer_address,"notes":notes,"discount1":discount1,"discount2":discount2,"discount3":discount3,"discount4":discount4,"discount5":discount5,"markup":markup,"total_discount":total_discount,"equivalent_discount":equivalent_discount,"transport":transport,"mif":mif,"rows":st.session_state.offer_cart}
-        if st.button("Salva come bozza",type="primary",key="save_offer"):
+        save_draft_col,save_done_col=st.columns(2)
+        if save_draft_col.button("Salva come bozza",key="save_offer_draft"):
             oid=save_offer_data(offer_owner,reference,payload,st.session_state.get("editing_offer_id"),"Bozza"); st.session_state["editing_offer_id"]=oid; st.success("Bozza salvata.")
+        if save_done_col.button("Salva offerta completata",type="primary",key="save_offer_completed"):
+            oid=save_offer_data(offer_owner,reference,payload,st.session_state.get("editing_offer_id"),"Completata"); st.session_state["editing_offer_id"]=oid; st.success("Offerta completata e salvata.")
         pdf=build_offer_pdf(customer_name,customer_address,reference,notes,st.session_state.offer_cart,discount1,discount2,transport,mif,discount3,discount4,discount5,markup)
         if pdf is None:
             st.error("Generazione PDF non disponibile: manca reportlab nell'ambiente Streamlit.")
