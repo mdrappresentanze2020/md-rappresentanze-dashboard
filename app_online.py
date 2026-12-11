@@ -6072,8 +6072,8 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     data=[['N.','Q.TÀ','CODICE','MODELLO',Paragraph('<b>DESCRIZIONE SINTETICA</b>',styles['Normal']),Paragraph('<b>NETTO<br/>UNITARIO</b>',styles['Normal']),Paragraph('<b>NETTO<br/>TOTALE</b>',styles['Normal'])]]
     for i,r in enumerate(rows,1):
         line_discount=float(r.get('line_discount',(1-factor)*100.0)); net=float(r['price'])*(1-line_discount/100.0)*(1+float(markup)/100.0); total=net*int(r['qty']); goods+=total; av=avail.get(str(r['code']).strip().upper(),'-')
-        model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or r.get('description') or '')
-        short_desc=str(product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
+        model=str(r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or r.get('description') or '')
+        short_desc=str(r.get('short_description') or r.get('description') or '')
         data.append([f'{i:02d}',str(r['qty']),str(r['code']),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText']),euro(net),Paragraph(f'<b>{euro(total)}</b>',styles['Normal'])])
     transport_value=goods*float(transport)/100; grand=goods+transport_value+float(mif)
     if transport_value: data.append(['','','','',Paragraph('<font color="#0084bb"><b>COSTO TOTALE DEL TRASPORTO</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(transport_value)}</b>',styles['Normal'])])
@@ -6097,8 +6097,8 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             if lookup_key and lookup_key in content_records:
                 product_rec=content_records[lookup_key]; break
         story.append(PageBreak())
-        model=str(r.get('model') or r.get('description') or '')
-        short_desc=str(r.get('short_description') or r.get('description') or '')
+        model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or r.get('description') or '')
+        short_desc=str(product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
         full_desc=str(product_rec.get('full_description') or r.get('full_description') or r.get('description_complete') or r.get('description') or '')
         story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
         story.append(Spacer(1,3*mm))
