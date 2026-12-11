@@ -5888,7 +5888,7 @@ def parse_product_content_database(content):
             if not model or normalize_product_text(model) in {"MODELLO","DESCRIZIONE"}: continue
             key=normalize_product_text(model)
             if len(key)<4: continue
-            rec=records.setdefault(key,{"model":model,"short_description":"","full_description":"","product_image_bytes":"","qr_code_bytes":""})
+            rec=records.setdefault(key,{"model":model,"short_description":"","full_description":"","product_image_bytes":""})
             if short and len(short)>len(rec["short_description"]): rec["short_description"]=short
             if full and len(full)>len(rec["full_description"]): rec["full_description"]=full
             models.append((row,key))
@@ -5926,8 +5926,6 @@ def parse_product_content_database(content):
                     row_el=fr.find("xdr:row",ns)
                     if row_el is None: continue
                     row=int(row_el.text or 0)+1
-                    col_el=fr.find("xdr:col",ns)
-                    col=int(col_el.text or 0) if col_el is not None else -1
                     rid=blip.attrib.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")
                     media=drel.get(rid,"")
                     if not media: continue
@@ -5936,13 +5934,8 @@ def parse_product_content_database(content):
                     candidates=sorted((abs(mrow-row),mkey) for mrow,mkey in models if abs(mrow-row)<=4)
                     if candidates:
                         key=candidates[0][1]
-                        if key in records:
-                            encoded=base64.b64encode(z.read(media_path)).decode("ascii")
-                            # Nel database la foto prodotto è in colonna M e il QR, quando presente, in colonna N.
-                            if col>=13:
-                                if not records[key]["qr_code_bytes"]: records[key]["qr_code_bytes"]=encoded
-                            elif col>=12:
-                                if not records[key]["product_image_bytes"]: records[key]["product_image_bytes"]=encoded
+                        if key in records and not records[key]["product_image_bytes"]:
+                            records[key]["product_image_bytes"]=base64.b64encode(z.read(media_path)).decode("ascii")
     except Exception:
         pass
     return records
@@ -6135,7 +6128,6 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             content_records=parse_product_content_database(bytes(content_asset["content"]))
     except Exception:
         content_records={}
-    seen_product_images=set()
     for i,r in enumerate(rows,1):
         lookup_keys=[normalize_product_text(r.get("model","")),normalize_product_text(PRODUCT_MODEL_MAP.get(str(r.get("code","")).strip(),"")),normalize_product_text(r.get("description","")),normalize_product_text(r.get("code",""))]
         product_rec={}
@@ -6148,30 +6140,17 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         full_desc=str(product_rec.get('full_description') or r.get('full_description') or r.get('description_complete') or r.get('description') or '')
         story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
         story.append(Spacer(1,3*mm))
-        # Carica il QR soltanto se esiste realmente nel database. Nessun QR automatico di riserva.
+        # Non generare QR automaticamente: se il database non fornisce un QR verificato, non mostrarlo.
         qr_drawing=None
-        qr_b64=str(product_rec.get("qr_code_bytes") or r.get("qr_code_bytes") or "")
-        if qr_b64:
-            try:
-                qr_raw=base64.b64decode(qr_b64)
-                qr_reader=ImageReader(io.BytesIO(qr_raw)); qiw,qih=qr_reader.getSize()
-                qmax=30*mm; qscale=min(qmax/qiw,qmax/qih)
-                qr_drawing=Image(io.BytesIO(qr_raw),width=qiw*qscale,height=qih*qscale)
-            except Exception:
-                qr_drawing=None
         product_image=None
         image_b64=str(product_rec.get("product_image_bytes") or r.get("product_image_bytes") or "")
         if image_b64:
             try:
                 image_raw=base64.b64decode(image_b64)
-                image_hash=hashlib.sha256(image_raw).hexdigest()
-                # Evita di ristampare la stessa immagine identica in più schede (caso MSAN8).
-                if image_hash not in seen_product_images:
-                    image_reader=ImageReader(io.BytesIO(image_raw)); iw,ih=image_reader.getSize()
-                    max_w,max_h=50*mm,58*mm
-                    scale=min(max_w/iw,max_h/ih)
-                    product_image=Image(io.BytesIO(image_raw),width=iw*scale,height=ih*scale)
-                    seen_product_images.add(image_hash)
+                image_reader=ImageReader(io.BytesIO(image_raw)); iw,ih=image_reader.getSize()
+                max_w,max_h=50*mm,58*mm
+                scale=min(max_w/iw,max_h/ih)
+                product_image=Image(io.BytesIO(image_raw),width=iw*scale,height=ih*scale)
             except Exception:
                 product_image=None
         image_path=str(r.get('image_path') or '')
@@ -6182,13 +6161,8 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
                 product_image=Image(image_path,width=iw*scale,height=ih*scale)
             except Exception:
                 product_image=None
-        left_rows=[]
-        if product_image is not None: left_rows.append([product_image])
-        if qr_drawing is not None:
-            left_rows.append([Paragraph('<b>QR CODE PRODOTTO</b>',styles['BodyText'])])
-            left_rows.append([qr_drawing])
-        if not left_rows: left_rows=[[Paragraph('<font color="#888888">Immagine non disponibile</font>',styles['BodyText'])]]
-        left=Table(left_rows,colWidths=[55*mm]); left.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'CENTER'),('VALIGN',(0,0),(-1,-1),'MIDDLE')]))
+        if product_image is None: product_image=Paragraph('<font color="#888888">Immagine non disponibile</font>',styles['BodyText'])
+        left=Table([[product_image]],colWidths=[55*mm]); left.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'CENTER'),('VALIGN',(0,0),(-1,-1),'MIDDLE')]))
         right=[Paragraph(f'<b>{model}</b>',styles['Heading2']),Spacer(1,2*mm),Paragraph(full_desc.replace('\n','<br/>'),ParagraphStyle('full',parent=styles['BodyText'],fontSize=8.5,leading=11))]
         body=Table([[left,right]],colWidths=[58*mm,125*mm]); body.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2)])); story.append(body)
         story.append(Spacer(1,5*mm))
