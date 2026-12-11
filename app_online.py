@@ -5889,11 +5889,12 @@ def parse_product_content_database(content):
                 short=""
                 full=""
             else:
-                # Nel foglio VRF il modello e' in G, la descrizione breve in F e quella estesa in I.
+                # Nel database prodotti il modello e' in G, la descrizione sintetica in I e quella completa in L.
+                # Non usare F come ripiego: contiene frammenti/etichette e puo' sostituire la descrizione corretta.
                 model=str(ws.cell(row,7).value or ws.cell(row,3).value or "").strip()
                 code=str(ws.cell(row,4).value or "").strip().replace(".0","")
-                short=str(ws.cell(row,6).value or ws.cell(row,9).value or "").strip()
-                full=str(ws.cell(row,9).value or ws.cell(row,6).value or "").strip()
+                short=str(ws.cell(row,9).value or "").strip()
+                full=str(ws.cell(row,12).value or "").strip()
             if not model or normalize_product_text(model) in {"MODELLO","DESCRIZIONE"}: continue
             key=normalize_product_text(model)
             if len(key)<4: continue
@@ -6177,15 +6178,8 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         full_desc=str(product_rec.get('full_description') or r.get('full_description') or r.get('description_complete') or r.get('description') or '')
         story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
         story.append(Spacer(1,3*mm))
-        # Usa esclusivamente il QR verificato presente nel database Excel caricato.
+        # Non generare QR automaticamente: se il database non fornisce un QR verificato, non mostrarlo.
         qr_drawing=None
-        qr_b64=str(product_rec.get('qr_code_bytes') or r.get('qr_code_bytes') or '')
-        if qr_b64:
-            try:
-                qr_raw=base64.b64decode(qr_b64)
-                qr_drawing=Image(io.BytesIO(qr_raw),width=30*mm,height=30*mm)
-            except Exception:
-                qr_drawing=None
         product_image=None
         image_b64=str(product_rec.get("product_image_bytes") or r.get("product_image_bytes") or "")
         if image_b64:
@@ -6248,22 +6242,12 @@ def offer_availability_map():
                 continue
             if qty<=0: continue
             parsed=None
-            key_text=str(key).strip()
-            for fmt in ('%d/%m/%Y','%d/%m','%Y-%m-%d','%Y-%m-%d %H:%M:%S','%d-%m-%Y'):
+            for fmt in ('%d/%m/%Y','%d/%m','%Y-%m-%d'):
                 try:
-                    parsed=datetime.strptime(key_text,fmt).date()
-                    if fmt=='%d/%m':
-                        parsed=parsed.replace(year=today_dt.year)
-                        if parsed<today_dt: parsed=parsed.replace(year=today_dt.year+1)
+                    parsed=datetime.strptime(str(key).strip(),fmt).date()
+                    if fmt=='%d/%m': parsed=parsed.replace(year=today_dt.year)
                     break
-                except Exception:
-                    pass
-            if parsed is None:
-                try:
-                    candidate=pd.to_datetime(key,dayfirst=True,errors='coerce')
-                    if pd.notna(candidate): parsed=candidate.date()
-                except Exception:
-                    pass
+                except Exception: pass
             if parsed is not None and parsed>=today_dt: choices.append((parsed,qty))
         if choices:
             first_date,qty=sorted(choices,key=lambda x:x[0])[0]
@@ -6367,21 +6351,6 @@ def user_offer_page(user):
         for item in st.session_state.offer_cart:
             if "line_discount" not in item: item["line_discount"]=default_line_discount
         edit=pd.DataFrame(st.session_state.offer_cart)
-        # Riallinea sempre descrizione sintetica/estesa e contenuti visuali al database pubblicato.
-        try:
-            enriched=parse_offer_price_list(current_price_list_bytes())
-            enriched_by_code={str(x.get("CodArt","")).strip().upper():x for _,x in enriched.iterrows()}
-            for item in st.session_state.offer_cart:
-                rec=enriched_by_code.get(str(item.get("code","")).strip().upper())
-                if rec is not None:
-                    item["description"]=str(rec.get("short_description") or rec.get("DesArt1") or item.get("description") or "")
-                    item["short_description"]=str(rec.get("short_description") or item.get("description") or "")
-                    item["full_description"]=str(rec.get("full_description") or item.get("full_description") or "")
-                    item["product_image_bytes"]=str(rec.get("product_image_bytes") or item.get("product_image_bytes") or "")
-                    item["qr_code_bytes"]=str(rec.get("qr_code_bytes") or item.get("qr_code_bytes") or "")
-            edit=pd.DataFrame(st.session_state.offer_cart)
-        except Exception:
-            pass
         edit["Listino unitario"]=pd.to_numeric(edit["price"],errors="coerce").fillna(0.0)
         edit["Sconto %"]=pd.to_numeric(edit["line_discount"],errors="coerce").fillna(default_line_discount)
         edit=edit.rename(columns={"code":"Codice","description":"Descrizione","qty":"Quantità"})
@@ -6601,21 +6570,6 @@ def admin_offer_page(user):
             item.setdefault("line_discount",default_line_discount)
         availability_map=offer_availability_map()
         edit=pd.DataFrame(st.session_state.offer_cart)
-        # Riallinea sempre descrizione sintetica/estesa e contenuti visuali al database pubblicato.
-        try:
-            enriched=parse_offer_price_list(current_price_list_bytes())
-            enriched_by_code={str(x.get("CodArt","")).strip().upper():x for _,x in enriched.iterrows()}
-            for item in st.session_state.offer_cart:
-                rec=enriched_by_code.get(str(item.get("code","")).strip().upper())
-                if rec is not None:
-                    item["description"]=str(rec.get("short_description") or rec.get("DesArt1") or item.get("description") or "")
-                    item["short_description"]=str(rec.get("short_description") or item.get("description") or "")
-                    item["full_description"]=str(rec.get("full_description") or item.get("full_description") or "")
-                    item["product_image_bytes"]=str(rec.get("product_image_bytes") or item.get("product_image_bytes") or "")
-                    item["qr_code_bytes"]=str(rec.get("qr_code_bytes") or item.get("qr_code_bytes") or "")
-            edit=pd.DataFrame(st.session_state.offer_cart)
-        except Exception:
-            pass
         edit["Listino unitario"]=pd.to_numeric(edit["price"],errors="coerce").fillna(0.0)
         edit["Sconto %"]=pd.to_numeric(edit["line_discount"],errors="coerce").fillna(default_line_discount)
         edit["Prezzo netto"]=edit["Listino unitario"]*(1-edit["Sconto %"]/100.0)*(1+float(markup)/100.0)
