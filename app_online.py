@@ -5870,6 +5870,39 @@ def normalize_product_text(value):
     return re.sub(r"[^A-Z0-9]","",value)
 
 @st.cache_data(show_spinner=False, ttl=300)
+def parse_product_content_database(content):
+    from openpyxl import load_workbook
+    wb=load_workbook(io.BytesIO(content),data_only=True,read_only=False)
+    records={}
+    for ws in wb.worksheets:
+        # Il database semplificato usa F=descrizione breve, G=modello e L=descrizione completa.
+        for row in range(1,ws.max_row+1):
+            model=str(ws.cell(row,7).value or "").strip()
+            short=str(ws.cell(row,6).value or "").strip()
+            full=str(ws.cell(row,12).value or "").strip()
+            if not model or normalize_product_text(model) in {"MODELLO","DESCRIZIONE"}: continue
+            key=normalize_product_text(model)
+            if len(key)<4: continue
+            rec=records.setdefault(key,{"model":model,"short_description":"","full_description":"","product_image_bytes":""})
+            if short and len(short)>len(rec["short_description"]): rec["short_description"]=short
+            if full and len(full)>len(rec["full_description"]): rec["full_description"]=full
+        # Associa ogni immagine al modello presente sulla stessa riga o sulla riga più vicina.
+        for img in getattr(ws,"_images",[]):
+            try:
+                r=int(img.anchor._from.row)+1
+                candidates=[]
+                for rr in range(max(1,r-3),min(ws.max_row,r+3)+1):
+                    model=str(ws.cell(rr,7).value or "").strip()
+                    if model: candidates.append((abs(rr-r),model))
+                if candidates:
+                    model=min(candidates,key=lambda x:x[0])[1]; key=normalize_product_text(model)
+                    if key in records and not records[key]["product_image_bytes"]:
+                        records[key]["product_image_bytes"]=base64.b64encode(img._data()).decode("ascii")
+            except Exception:
+                pass
+    return records
+
+@st.cache_data(show_spinner=False, ttl=300)
 def parse_offer_price_list(content):
     df=pd.read_excel(io.BytesIO(content),engine="openpyxl")
     required={"CodArt","DesArt1","PrezzoListino"}
@@ -5907,6 +5940,22 @@ def parse_offer_price_list(content):
                 if price>0: df.at[i,"PrezzoListino"]=price
                 if match.get("model"): df.at[i,"Modello"]=str(match.get("model"))
                 if match.get("description"): df.at[i,"DesArt1"]=str(match.get("description"))
+    # Descrizioni e immagini arrivano dal database semplificato; i prezzi restano nei listini già caricati.
+    for col in ["short_description","full_description","product_image_bytes"]:
+        if col not in df.columns: df[col]=""
+    content_asset=load_catalog_asset("product_content_xlsx")
+    if content_asset:
+        try:
+            content_db=parse_product_content_database(bytes(content_asset["content"]))
+            for i,row in df.iterrows():
+                match=content_db.get(normalize_product_text(row.get("Modello", "")))
+                if match:
+                    df.at[i,"short_description"]=match.get("short_description","")
+                    df.at[i,"full_description"]=match.get("full_description","")
+                    df.at[i,"product_image_bytes"]=match.get("product_image_bytes","")
+                    if match.get("short_description"): df.at[i,"DesArt1"]=match["short_description"]
+        except Exception:
+            pass
     df["SearchKey"]=(df["CodArt"].astype(str)+" "+df["DesArt1"].astype(str)+" "+df["Modello"].astype(str)).map(normalize_product_text)
     return df.drop_duplicates(subset=["CodArt"],keep="first").reset_index(drop=True)
 
@@ -5915,7 +5964,7 @@ def catalog_management_page(user):
         st.error("Sezione riservata esclusivamente all'amministratore."); st.stop()
     st.title("Gestione listini USER")
     st.info("Carica qui le nuove versioni. Al salvataggio sostituiscono immediatamente quelle pubblicate.")
-    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"])]:
+    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_content_xlsx","Database descrizioni, immagini e QR code",["xlsx"])]:
         current=load_catalog_asset(key)
         st.subheader(label)
         if current: st.caption(f"Pubblicato: {current['filename']} - aggiornato {current['updated_at']}")
@@ -5925,8 +5974,10 @@ def catalog_management_page(user):
         if st.button(f"Pubblica {label}",key=f"save_{key}",disabled=upload is None):
             data=upload.getvalue()
             if key=="price_list_xlsx": parse_offer_price_list(data)
+            if key=="product_content_xlsx": parse_product_content_database(data)
             save_catalog_asset(key,upload.name,data)
             parse_offer_price_list.clear()
+            parse_product_content_database.clear()
             st.success(f"{label} aggiornato correttamente."); st.rerun()
 
 def user_catalogs_page(user):
