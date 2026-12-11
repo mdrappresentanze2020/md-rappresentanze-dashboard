@@ -6012,7 +6012,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     doc.build(story); return buf.getvalue()
 
 def next_offer_reference():
-    ensure_saved_offers_table()
+    ensure_offer_store()
     with db_connection().session as session:
         value=session.execute(text("SELECT COALESCE(MAX(id),0)+1 FROM saved_offers")).scalar() or 1
     return f"OFF-{int(value):06d}"
