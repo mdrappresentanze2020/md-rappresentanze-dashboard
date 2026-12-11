@@ -6168,6 +6168,15 @@ def add_admin_offer_client(data):
             VALUES(:name,:unique_code,:address,:cap_city,:phone,:mobile,:vat,:email) RETURNING id"""),data).scalar()
         session.commit(); return new_id
 
+def update_admin_offer_client(client_id,data):
+    ensure_admin_offer_clients()
+    params=dict(data); params["id"]=int(client_id)
+    with db_connection().session as session:
+        session.execute(text("""UPDATE admin_offer_clients SET
+            name=:name,unique_code=:unique_code,address=:address,cap_city=:cap_city,
+            phone=:phone,mobile=:mobile,vat=:vat,email=:email WHERE id=:id"""),params)
+        session.commit()
+
 def admin_offer_page(user):
     if user.get("role")!="admin":
         st.error("Sezione riservata all'amministratore."); st.stop()
@@ -6180,6 +6189,24 @@ def admin_offer_page(user):
     client_ids=[int(c["id"]) for c in clients]
     selected_id=st.selectbox("Cliente dell'offerta",client_ids,format_func=lambda i:next(c["name"] for c in clients if int(c["id"])==i),key="admin_offer_customer_id")
     selected_client=next(c for c in clients if int(c["id"])==selected_id)
+    with st.expander("Modifica dati cliente selezionato"):
+        with st.form(f"admin_offer_edit_client_{selected_id}"):
+            ec1,ec2=st.columns(2)
+            edit_name=ec1.text_input("Ragione sociale",value=str(selected_client.get("name") or ""))
+            edit_code=ec2.text_input("Codice univoco",value=str(selected_client.get("unique_code") or ""))
+            edit_address=st.text_input("Indirizzo",value=str(selected_client.get("address") or ""))
+            edit_cap_city=st.text_input("CAP e città",value=str(selected_client.get("cap_city") or ""))
+            ec3,ec4=st.columns(2)
+            edit_phone=ec3.text_input("Telefono",value=str(selected_client.get("phone") or ""))
+            edit_mobile=ec4.text_input("Cellulare",value=str(selected_client.get("mobile") or ""))
+            ec5,ec6=st.columns(2)
+            edit_vat=ec5.text_input("Partita IVA",value=str(selected_client.get("vat") or ""))
+            edit_email=ec6.text_input("E-mail",value=str(selected_client.get("email") or ""))
+            if st.form_submit_button("Sovrascrivi dati cliente",type="primary"):
+                if not edit_name.strip(): st.error("La ragione sociale non può essere vuota.")
+                else:
+                    update_admin_offer_client(selected_id,{"name":edit_name.strip(),"unique_code":edit_code.strip(),"address":edit_address.strip(),"cap_city":edit_cap_city.strip(),"phone":edit_phone.strip(),"mobile":edit_mobile.strip(),"vat":edit_vat.strip(),"email":edit_email.strip()})
+                    st.success("Dati cliente aggiornati e sovrascritti nel database."); st.rerun()
     with st.expander("Aggiungi un nuovo cliente"):
         with st.form("admin_offer_new_client",clear_on_submit=True):
             nc1,nc2=st.columns(2)
