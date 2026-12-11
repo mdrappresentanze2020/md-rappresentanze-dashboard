@@ -5890,31 +5890,23 @@ def parse_offer_price_list(content):
         else: extra.append({"CodArt":str(code),"DesArt1":str(model),"PrezzoListino":0.0})
     if extra: df=pd.concat([df,pd.DataFrame(extra)],ignore_index=True)
     df["Modello"]=df["CodArt"].map(lambda c:PRODUCT_MODEL_MAP.get(str(c).strip(),""))
-    # Prezzi VRF: integra il listino VRF già caricato in Gestione listini ordini.
+    # Prezzi VRF: load_order_price_list("VRF") restituisce un dizionario {codice: record}.
     try:
-        vrf_rows=load_order_price_list("VRF") or []
+        vrf_data=load_order_price_list("VRF") or {}
     except Exception:
-        vrf_rows=[]
-    # load_order_price_list restituisce righe indicizzabili sia come dict sia come tuple/list.
-    def _vrf_value(r,key,pos):
-        if hasattr(r,"get"):
-            return r.get(key,"")
-        if isinstance(r,(list,tuple)) and len(r)>pos:
-            return r[pos]
-        return ""
-    vrf_by_code={normalize_product_text(_vrf_value(r,"product_code",0)):r for r in vrf_rows if str(_vrf_value(r,"product_code",0)).strip()}
-    vrf_by_model={normalize_product_text(_vrf_value(r,"model",1)):r for r in vrf_rows if str(_vrf_value(r,"model",1)).strip()}
-    for i,row in df.iterrows():
-        code_key=normalize_product_text(row.get("CodArt",""))
-        model_key=normalize_product_text(row.get("Modello","") or row.get("DesArt1",""))
-        match=vrf_by_code.get(code_key) or vrf_by_model.get(model_key)
-        if not match and model_key:
-            match=next((v for k,v in vrf_by_model.items() if k and (k in model_key or model_key in k)),None)
-        if match:
-            price=float(_vrf_value(match,"list_price",3) or 0)
-            if price>0: df.at[i,"PrezzoListino"]=price
-            if _vrf_value(match,"model",1): df.at[i,"Modello"]=str(_vrf_value(match,"model",1))
-            if _vrf_value(match,"description",2): df.at[i,"DesArt1"]=str(_vrf_value(match,"description",2))
+        vrf_data={}
+    if isinstance(vrf_data,dict):
+        vrf_by_code={normalize_product_text(code):rec for code,rec in vrf_data.items()}
+        vrf_by_model={normalize_product_text((rec or {}).get("model","")):rec for rec in vrf_data.values() if isinstance(rec,dict) and str(rec.get("model","")).strip()}
+        for i,row in df.iterrows():
+            code_key=normalize_product_text(row.get("CodArt",""))
+            model_key=normalize_product_text(row.get("Modello","") or row.get("DesArt1",""))
+            match=vrf_by_code.get(code_key) or vrf_by_model.get(model_key)
+            if isinstance(match,dict):
+                price=float(match.get("list_price") or 0)
+                if price>0: df.at[i,"PrezzoListino"]=price
+                if match.get("model"): df.at[i,"Modello"]=str(match.get("model"))
+                if match.get("description"): df.at[i,"DesArt1"]=str(match.get("description"))
     df["SearchKey"]=(df["CodArt"].astype(str)+" "+df["DesArt1"].astype(str)+" "+df["Modello"].astype(str)).map(normalize_product_text)
     return df.drop_duplicates(subset=["CodArt"],keep="first").reset_index(drop=True)
 
