@@ -5872,13 +5872,17 @@ def normalize_product_text(value):
 @st.cache_data(show_spinner=False, ttl=300)
 def parse_product_content_database(content):
     from openpyxl import load_workbook
+    import zipfile
+    import xml.etree.ElementTree as ET
+    from pathlib import PurePosixPath
     wb=load_workbook(io.BytesIO(content),data_only=True,read_only=False)
     records={}
+    sheet_models={}
     for ws in wb.worksheets:
-        # Il database semplificato usa F=descrizione breve, G=modello e L=descrizione completa.
+        models=[]
         for row in range(1,ws.max_row+1):
             model=str(ws.cell(row,7).value or "").strip()
-            short=str(ws.cell(row,6).value or "").strip()
+            short=str(ws.cell(row,9).value or ws.cell(row,6).value or "").strip()
             full=str(ws.cell(row,12).value or "").strip()
             if not model or normalize_product_text(model) in {"MODELLO","DESCRIZIONE"}: continue
             key=normalize_product_text(model)
@@ -5886,20 +5890,55 @@ def parse_product_content_database(content):
             rec=records.setdefault(key,{"model":model,"short_description":"","full_description":"","product_image_bytes":""})
             if short and len(short)>len(rec["short_description"]): rec["short_description"]=short
             if full and len(full)>len(rec["full_description"]): rec["full_description"]=full
-        # Associa ogni immagine al modello presente sulla stessa riga o sulla riga più vicina.
-        for img in getattr(ws,"_images",[]):
-            try:
-                r=int(img.anchor._from.row)+1
-                candidates=[]
-                for rr in range(max(1,r-3),min(ws.max_row,r+3)+1):
-                    model=str(ws.cell(rr,7).value or "").strip()
-                    if model: candidates.append((abs(rr-r),model))
-                if candidates:
-                    model=min(candidates,key=lambda x:x[0])[1]; key=normalize_product_text(model)
-                    if key in records and not records[key]["product_image_bytes"]:
-                        records[key]["product_image_bytes"]=base64.b64encode(img._data()).decode("ascii")
-            except Exception:
-                pass
+            models.append((row,key))
+        sheet_models[ws.title]=models
+
+    # Estrae le immagini direttamente dal pacchetto XLSX, inclusi i disegni non letti da openpyxl.
+    try:
+        ns={"m":"http://schemas.openxmlformats.org/spreadsheetml/2006/main","r":"http://schemas.openxmlformats.org/officeDocument/2006/relationships","xdr":"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing","a":"http://schemas.openxmlformats.org/drawingml/2006/main"}
+        with zipfile.ZipFile(io.BytesIO(content)) as z:
+            wb_xml=ET.fromstring(z.read("xl/workbook.xml"))
+            wb_rels=ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
+            relmap={e.attrib["Id"]:e.attrib["Target"] for e in wb_rels}
+            for sh in wb_xml.findall("m:sheets/m:sheet",ns):
+                title=sh.attrib.get("name","")
+                target=relmap.get(sh.attrib.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"),"")
+                if not target: continue
+                sheet_path=str(PurePosixPath("xl")/target).replace("xl/xl/","xl/")
+                rel_path=str(PurePosixPath(sheet_path).parent/"_rels"/(PurePosixPath(sheet_path).name+".rels"))
+                if rel_path not in z.namelist(): continue
+                sheet_rels=ET.fromstring(z.read(rel_path)); srel={e.attrib["Id"]:e.attrib["Target"] for e in sheet_rels}
+                sheet_xml=ET.fromstring(z.read(sheet_path))
+                drawing=sheet_xml.find("m:drawing",ns)
+                if drawing is None: continue
+                dtarget=srel.get(drawing.attrib.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"),"")
+                if not dtarget: continue
+                drawing_path=str((PurePosixPath(sheet_path).parent/PurePosixPath(dtarget))).replace("worksheets/../","")
+                drawing_path=str(PurePosixPath(drawing_path))
+                drels_path=str(PurePosixPath(drawing_path).parent/"_rels"/(PurePosixPath(drawing_path).name+".rels"))
+                if drawing_path not in z.namelist() or drels_path not in z.namelist(): continue
+                dxml=ET.fromstring(z.read(drawing_path)); drels=ET.fromstring(z.read(drels_path)); drel={e.attrib["Id"]:e.attrib["Target"] for e in drels}
+                anchors=dxml.findall("xdr:twoCellAnchor",ns)+dxml.findall("xdr:oneCellAnchor",ns)
+                models=sheet_models.get(title,[])
+                for anchor in anchors:
+                    fr=anchor.find("xdr:from",ns); blip=anchor.find(".//a:blip",ns)
+                    if fr is None or blip is None: continue
+                    row_el=fr.find("xdr:row",ns)
+                    if row_el is None: continue
+                    row=int(row_el.text or 0)+1
+                    rid=blip.attrib.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")
+                    media=drel.get(rid,"")
+                    if not media: continue
+                    media_path=str(PurePosixPath(drawing_path).parent/PurePosixPath(media))
+                    media_path=str(PurePosixPath(media_path))
+                    if media_path not in z.namelist(): continue
+                    candidates=sorted((abs(mrow-row),mkey) for mrow,mkey in models if abs(mrow-row)<=4)
+                    if candidates:
+                        key=candidates[0][1]
+                        if key in records and not records[key]["product_image_bytes"]:
+                            records[key]["product_image_bytes"]=base64.b64encode(z.read(media_path)).decode("ascii")
+    except Exception:
+        pass
     return records
 
 @st.cache_data(show_spinner=False, ttl=300)
