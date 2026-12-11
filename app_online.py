@@ -5873,6 +5873,7 @@ def normalize_product_text(value):
 def parse_product_content_database(content):
     from openpyxl import load_workbook
     import zipfile
+    import posixpath
     import xml.etree.ElementTree as ET
     from pathlib import PurePosixPath
     wb=load_workbook(io.BytesIO(content),data_only=True,read_only=False)
@@ -5904,7 +5905,7 @@ def parse_product_content_database(content):
                 title=sh.attrib.get("name","")
                 target=relmap.get(sh.attrib.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"),"")
                 if not target: continue
-                sheet_path=str(PurePosixPath("xl")/target).replace("xl/xl/","xl/")
+                sheet_path=posixpath.normpath(posixpath.join("xl",target)).replace("xl/xl/","xl/")
                 rel_path=str(PurePosixPath(sheet_path).parent/"_rels"/(PurePosixPath(sheet_path).name+".rels"))
                 if rel_path not in z.namelist(): continue
                 sheet_rels=ET.fromstring(z.read(rel_path)); srel={e.attrib["Id"]:e.attrib["Target"] for e in sheet_rels}
@@ -5913,8 +5914,7 @@ def parse_product_content_database(content):
                 if drawing is None: continue
                 dtarget=srel.get(drawing.attrib.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"),"")
                 if not dtarget: continue
-                drawing_path=str((PurePosixPath(sheet_path).parent/PurePosixPath(dtarget))).replace("worksheets/../","")
-                drawing_path=str(PurePosixPath(drawing_path))
+                drawing_path=posixpath.normpath(posixpath.join(posixpath.dirname(sheet_path),dtarget))
                 drels_path=str(PurePosixPath(drawing_path).parent/"_rels"/(PurePosixPath(drawing_path).name+".rels"))
                 if drawing_path not in z.namelist() or drels_path not in z.namelist(): continue
                 dxml=ET.fromstring(z.read(drawing_path)); drels=ET.fromstring(z.read(drels_path)); drel={e.attrib["Id"]:e.attrib["Target"] for e in drels}
@@ -5929,8 +5929,7 @@ def parse_product_content_database(content):
                     rid=blip.attrib.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")
                     media=drel.get(rid,"")
                     if not media: continue
-                    media_path=str(PurePosixPath(drawing_path).parent/PurePosixPath(media))
-                    media_path=str(PurePosixPath(media_path))
+                    media_path=posixpath.normpath(posixpath.join(posixpath.dirname(drawing_path),media))
                     if media_path not in z.namelist(): continue
                     candidates=sorted((abs(mrow-row),mkey) for mrow,mkey in models if abs(mrow-row)<=4)
                     if candidates:
@@ -6108,17 +6107,17 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     # OFFER PAGE
     top2=Table([[clivet_logo,mbt_logo]],colWidths=[92*mm,92*mm]); top2.setStyle(TableStyle([('ALIGN',(0,0),(0,0),'LEFT'),('ALIGN',(1,0),(1,0),'RIGHT'),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(top2); story.append(Spacer(1,8*mm))
     avail=offer_availability_map(); factor=(1-float(discount1)/100)*(1-float(discount2)/100); goods=0
-    data=[['N.','Q.TÀ','CODICE','MODELLO',Paragraph('<b>DESCRIZIONE SINTETICA</b>',styles['Normal']),Paragraph('<b>NETTO<br/>UNITARIO</b>',styles['Normal']),Paragraph('<b>NETTO<br/>TOTALE</b>',styles['Normal'])]]
+    data=[['N.','Q.TÀ','CODICE','MODELLO',Paragraph('<b>DESCRIZIONE SINTETICA</b>',styles['Normal']),Paragraph('<b>PRIMA DATA<br/>UTILE</b>',styles['Normal']),Paragraph('<b>NETTO<br/>UNITARIO</b>',styles['Normal']),Paragraph('<b>NETTO<br/>TOTALE</b>',styles['Normal'])]]
     for i,r in enumerate(rows,1):
         line_discount=float(r.get('line_discount',(1-factor)*100.0)); net=float(r['price'])*(1-line_discount/100.0)*(1+float(markup)/100.0); total=net*int(r['qty']); goods+=total; av=avail.get(str(r['code']).strip().upper(),'-')
         model=str(r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or r.get('description') or '')
         short_desc=str(r.get('short_description') or r.get('description') or '')
-        data.append([f'{i:02d}',str(r['qty']),str(r['code']),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText']),euro(net),Paragraph(f'<b>{euro(total)}</b>',styles['Normal'])])
+        data.append([f'{i:02d}',str(r['qty']),str(r['code']),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText']),Paragraph(str(av),styles['BodyText']),euro(net),Paragraph(f'<b>{euro(total)}</b>',styles['Normal'])])
     transport_value=goods*float(transport)/100; grand=goods+transport_value+float(mif)
-    if transport_value: data.append(['','','','',Paragraph('<font color="#0084bb"><b>COSTO TOTALE DEL TRASPORTO</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(transport_value)}</b>',styles['Normal'])])
-    if float(mif): data.append(['','','','',Paragraph('<font color="#0084bb"><b>QUOTA MIF</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(float(mif))}</b>',styles['Normal'])])
-    data.append(['','','','',Paragraph('<font color="#0084bb"><b>TOTALE NETTO OFFERTA</b></font>',styles['Normal']),'',Paragraph(f'<font color="#0084bb"><b>{euro(grand)}</b></font>',styles['Normal'])])
-    tab=Table(data,repeatRows=1,colWidths=[9*mm,12*mm,24*mm,32*mm,61*mm,24*mm,25*mm]); tab.setStyle(TableStyle([('LINEBELOW',(0,0),(-1,0),.7,colors.black),('VALIGN',(0,0),(-1,-1),'TOP'),('ALIGN',(1,0),(-1,-1),'CENTER'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),('TOPPADDING',(0,1),(-1,-1),4),('BOTTOMPADDING',(0,1),(-1,-1),4),('BACKGROUND',(0,-1),(-1,-1),pale)])); story.append(tab)
+    if transport_value: data.append(['','','','','',Paragraph('<font color="#0084bb"><b>COSTO TOTALE DEL TRASPORTO</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(transport_value)}</b>',styles['Normal'])])
+    if float(mif): data.append(['','','','','',Paragraph('<font color="#0084bb"><b>QUOTA MIF</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(float(mif))}</b>',styles['Normal'])])
+    data.append(['','','','','',Paragraph('<font color="#0084bb"><b>TOTALE NETTO OFFERTA</b></font>',styles['Normal']),'',Paragraph(f'<font color="#0084bb"><b>{euro(grand)}</b></font>',styles['Normal'])])
+    tab=Table(data,repeatRows=1,colWidths=[8*mm,10*mm,21*mm,28*mm,48*mm,26*mm,22*mm,24*mm]); tab.setStyle(TableStyle([('LINEBELOW',(0,0),(-1,0),.7,colors.black),('VALIGN',(0,0),(-1,-1),'TOP'),('ALIGN',(1,0),(-1,-1),'CENTER'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),('TOPPADDING',(0,1),(-1,-1),4),('BOTTOMPADDING',(0,1),(-1,-1),4),('BACKGROUND',(0,-1),(-1,-1),pale)])); story.append(tab)
     story.append(Spacer(1,5*mm)); story.append(Paragraph('* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.',ParagraphStyle('note',parent=styles['BodyText'],fontSize=8)))
     if notes: story += [Spacer(1,4*mm),Paragraph('<b>Note</b><br/>'+notes,styles['BodyText'])]
     # SCHEDE PRODOTTO NUMERATE. Recupera sempre i dati dal database pubblicato.
@@ -6151,7 +6150,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         image_path=str(r.get('image_path') or '')
         if product_image is None and image_path and os.path.exists(image_path): product_image=Image(image_path,width=48*mm,height=62*mm,kind='proportional')
         if product_image is None: product_image=Paragraph('<font color="#888888">Immagine non disponibile</font>',styles['BodyText'])
-        left=Table([[product_image],[qr_drawing]],colWidths=[55*mm]); left.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'CENTER'),('VALIGN',(0,0),(-1,-1),'MIDDLE')]))
+        left=Table([[product_image],[Paragraph('<b>QR CODE PRODOTTO</b>',styles['BodyText'])],[qr_drawing]],colWidths=[55*mm]); left.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'CENTER'),('VALIGN',(0,0),(-1,-1),'MIDDLE')]))
         right=[Paragraph(f'<b>{model}</b>',styles['Heading2']),Spacer(1,2*mm),Paragraph(full_desc.replace('\n','<br/>'),ParagraphStyle('full',parent=styles['BodyText'],fontSize=8.5,leading=11))]
         body=Table([[left,right]],colWidths=[58*mm,125*mm]); body.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2)])); story.append(body)
         story.append(Spacer(1,5*mm))
@@ -6180,13 +6179,31 @@ def read_offer_import_file(upload):
 def offer_availability_map():
     try: records,_=load_availability_data()
     except Exception: return {}
-    result={}; today=datetime.now().strftime('%d/%m')
+    result={}
+    today_dt=datetime.now().date()
     for r in records or []:
         code=str(r.get('codice','')).strip().replace('.0','').upper()
         if not code: continue
-        try: qty=int(float(str(r.get(today,0)).replace(',','.')))
-        except Exception: qty=0
-        result[code]=f"{qty} oggi" if qty>0 else "Non disponibile oggi"
+        choices=[]
+        for key,value in r.items():
+            try:
+                qty=int(float(str(value).replace(',','.')))
+            except Exception:
+                continue
+            if qty<=0: continue
+            parsed=None
+            for fmt in ('%d/%m/%Y','%d/%m','%Y-%m-%d'):
+                try:
+                    parsed=datetime.strptime(str(key).strip(),fmt).date()
+                    if fmt=='%d/%m': parsed=parsed.replace(year=today_dt.year)
+                    break
+                except Exception: pass
+            if parsed is not None and parsed>=today_dt: choices.append((parsed,qty))
+        if choices:
+            first_date,qty=sorted(choices,key=lambda x:x[0])[0]
+            result[code]=f"{qty} oggi" if first_date==today_dt else f"{qty} dal {first_date.strftime('%d/%m/%Y')}"
+        else:
+            result[code]="Data non disponibile"
     return result
 
 
