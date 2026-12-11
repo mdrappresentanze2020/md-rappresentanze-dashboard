@@ -5960,7 +5960,7 @@ def app_asset(filename):
     return os.path.join(os.path.dirname(os.path.abspath(__file__)),filename)
 
 
-def build_offer_pdf(customer_name, customer_address, reference, notes, rows, discount1, discount2, transport, mif):
+def build_offer_pdf(customer_name, customer_address, reference, notes, rows, discount1, discount2, transport, mif, discount3=0.0, discount4=0.0, discount5=0.0, markup=0.0):
     try:
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4
@@ -6115,12 +6115,22 @@ def user_offer_page(user):
     else: st.warning("Nessun prodotto trovato.")
     if st.session_state.offer_cart:
         st.subheader("Condizioni economiche")
-        d1,d2,tr,mi=st.columns(4)
+        d1,d2,d3,d4,d5,dt,dm,de=st.columns(8)
         discount1=d1.number_input("Sconto 1 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount1")
         discount2=d2.number_input("Sconto 2 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount2")
+        discount3=d3.number_input("Sconto 3 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount3")
+        discount4=d4.number_input("Sconto 4 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount4")
+        discount5=d5.number_input("Sconto 5 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount5")
+        discount_factor=(1-discount1/100)*(1-discount2/100)*(1-discount3/100)*(1-discount4/100)*(1-discount5/100)
+        total_discount=(1-discount_factor)*100
+        dt.metric("Sconto totale",f"{total_discount:.2f}%".replace(".",","))
+        markup=dm.number_input("Ricarico (%)",min_value=0.0,max_value=500.0,value=0.0,step=0.5,key="offer_markup")
+        equivalent_discount=(1-discount_factor*(1+markup/100))*100
+        de.metric("Sconto equivalente",f"{equivalent_discount:.2f}%".replace(".",","))
+        tr,mi=st.columns(2)
         transport=tr.number_input("Trasporto (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_transport")
         mif=mi.number_input("Quota MIF (€)",min_value=0.0,value=0.0,step=1.0,key="offer_mif")
-        factor=(1-float(discount1)/100.0)*(1-float(discount2)/100.0)
+        factor=(1-float(discount1)/100.0)*(1-float(discount2)/100.0)*(1-float(discount3)/100.0)*(1-float(discount4)/100.0)*(1-float(discount5)/100.0)*(1+float(markup)/100.0)
         view=pd.DataFrame(st.session_state.offer_cart)
         view["Prezzo netto"]=view["price"]*factor
         view["Totale netto"]=view["Prezzo netto"]*view["qty"]
@@ -6139,10 +6149,10 @@ def user_offer_page(user):
         if b.button("Svuota offerta",key="offer_clear"):
             st.session_state.offer_cart=[]; st.rerun()
         notes=st.text_area("Note dell'offerta",key="offer_notes")
-        payload={"customer_name":customer_name,"customer_address":customer_address,"notes":notes,"discount1":discount1,"discount2":discount2,"transport":transport,"mif":mif,"rows":st.session_state.offer_cart}
+        payload={"customer_name":customer_name,"customer_address":customer_address,"notes":notes,"discount1":discount1,"discount2":discount2,"discount3":discount3,"discount4":discount4,"discount5":discount5,"markup":markup,"total_discount":total_discount,"equivalent_discount":equivalent_discount,"transport":transport,"mif":mif,"rows":st.session_state.offer_cart}
         if st.button("Salva offerta",type="primary",key="save_offer"):
             oid=save_offer_data(user,reference,payload,st.session_state.get("editing_offer_id"),"Bozza"); st.session_state["editing_offer_id"]=oid; st.success("Offerta salvata.")
-        pdf=build_offer_pdf(customer_name,customer_address,reference,notes,st.session_state.offer_cart,discount1,discount2,transport,mif)
+        pdf=build_offer_pdf(customer_name,customer_address,reference,notes,st.session_state.offer_cart,discount1,discount2,transport,mif,discount3,discount4,discount5,markup)
         if pdf is None:
             st.error("Generazione PDF non disponibile: manca reportlab nell'ambiente Streamlit.")
         else:
@@ -6303,12 +6313,22 @@ def admin_offer_page(user):
             except Exception as exc: st.error(f"Importazione non riuscita: {exc}")
     if st.session_state.offer_cart:
         st.subheader("Condizioni economiche")
-        d1,d2,tr,mi=st.columns(4)
+        d1,d2,d3,d4,d5,dt,dm,de=st.columns(8)
         discount1=d1.number_input("Sconto 1 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount1")
         discount2=d2.number_input("Sconto 2 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount2")
+        discount3=d3.number_input("Sconto 3 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount3")
+        discount4=d4.number_input("Sconto 4 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount4")
+        discount5=d5.number_input("Sconto 5 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount5")
+        discount_factor=(1-discount1/100)*(1-discount2/100)*(1-discount3/100)*(1-discount4/100)*(1-discount5/100)
+        total_discount=(1-discount_factor)*100
+        dt.metric("Sconto totale",f"{total_discount:.2f}%".replace(".",","))
+        markup=dm.number_input("Ricarico (%)",min_value=0.0,max_value=500.0,value=0.0,step=0.5,key="offer_markup")
+        equivalent_discount=(1-discount_factor*(1+markup/100))*100
+        de.metric("Sconto equivalente",f"{equivalent_discount:.2f}%".replace(".",","))
+        tr,mi=st.columns(2)
         transport=tr.number_input("Trasporto (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_transport")
         mif=mi.number_input("Quota MIF (€)",min_value=0.0,value=0.0,step=1.0,key="offer_mif")
-        factor=(1-float(discount1)/100.0)*(1-float(discount2)/100.0)
+        factor=(1-float(discount1)/100.0)*(1-float(discount2)/100.0)*(1-float(discount3)/100.0)*(1-float(discount4)/100.0)*(1-float(discount5)/100.0)*(1+float(markup)/100.0)
         view=pd.DataFrame(st.session_state.offer_cart)
         view["Prezzo netto"]=view["price"]*factor
         view["Totale netto"]=view["Prezzo netto"]*view["qty"]
@@ -6327,10 +6347,10 @@ def admin_offer_page(user):
         if b.button("Svuota offerta",key="offer_clear"):
             st.session_state.offer_cart=[]; st.rerun()
         notes=st.text_area("Note dell'offerta",key="offer_notes")
-        payload={"customer_name":customer_name,"customer_address":customer_address,"notes":notes,"discount1":discount1,"discount2":discount2,"transport":transport,"mif":mif,"rows":st.session_state.offer_cart}
+        payload={"customer_name":customer_name,"customer_address":customer_address,"notes":notes,"discount1":discount1,"discount2":discount2,"discount3":discount3,"discount4":discount4,"discount5":discount5,"markup":markup,"total_discount":total_discount,"equivalent_discount":equivalent_discount,"transport":transport,"mif":mif,"rows":st.session_state.offer_cart}
         if st.button("Salva come bozza",type="primary",key="save_offer"):
             oid=save_offer_data(offer_owner,reference,payload,st.session_state.get("editing_offer_id"),"Bozza"); st.session_state["editing_offer_id"]=oid; st.success("Bozza salvata.")
-        pdf=build_offer_pdf(customer_name,customer_address,reference,notes,st.session_state.offer_cart,discount1,discount2,transport,mif)
+        pdf=build_offer_pdf(customer_name,customer_address,reference,notes,st.session_state.offer_cart,discount1,discount2,transport,mif,discount3,discount4,discount5,markup)
         if pdf is None:
             st.error("Generazione PDF non disponibile: manca reportlab nell'ambiente Streamlit.")
         else:
