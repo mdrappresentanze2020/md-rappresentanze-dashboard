@@ -6071,7 +6071,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     avail=offer_availability_map(); factor=(1-float(discount1)/100)*(1-float(discount2)/100); goods=0
     data=[['N.','Q.TÀ','CODICE','MODELLO',Paragraph('<b>DESCRIZIONE SINTETICA</b>',styles['Normal']),Paragraph('<b>NETTO<br/>UNITARIO</b>',styles['Normal']),Paragraph('<b>NETTO<br/>TOTALE</b>',styles['Normal'])]]
     for i,r in enumerate(rows,1):
-        net=float(r['price'])*factor; total=net*int(r['qty']); goods+=total; av=avail.get(str(r['code']).strip().upper(),'-')
+        line_discount=float(r.get('line_discount',(1-factor)*100.0)); net=float(r['price'])*(1-line_discount/100.0)*(1+float(markup)/100.0); total=net*int(r['qty']); goods+=total; av=avail.get(str(r['code']).strip().upper(),'-')
         model=str(r.get('model') or r.get('description') or '')
         short_desc=str(r.get('short_description') or r.get('description') or '')
         data.append([f'{i:02d}',str(r['qty']),str(r['code']),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText']),euro(net),Paragraph(f'<b>{euro(total)}</b>',styles['Normal'])])
@@ -6445,9 +6445,13 @@ def admin_offer_page(user):
         edit=pd.DataFrame(st.session_state.offer_cart)
         edit["Listino unitario"]=pd.to_numeric(edit["price"],errors="coerce").fillna(0.0)
         edit["Sconto %"]=pd.to_numeric(edit["line_discount"],errors="coerce").fillna(default_line_discount)
+        edit["Prezzo netto"]=edit["Listino unitario"]*(1-edit["Sconto %"]/100.0)*(1+float(markup)/100.0)
+        edit["Totale netto"]=edit["Prezzo netto"]*pd.to_numeric(edit["qty"],errors="coerce").fillna(1)
         edit=edit.rename(columns={"code":"Codice","description":"Descrizione","qty":"Quantità"})
         edit["Disponibilità"]=edit["Codice"].astype(str).str.strip().str.upper().map(lambda c:f"{availability_map.get(c,'-')}*")
-        edited=st.data_editor(edit[["Codice","Descrizione","Quantità","Disponibilità","Listino unitario","Sconto %"]],use_container_width=True,hide_index=True,disabled=["Codice","Descrizione","Disponibilità","Listino unitario"],column_config={"Quantità":st.column_config.NumberColumn(min_value=1,step=1),"Listino unitario":st.column_config.NumberColumn(format="€ %.2f"),"Sconto %":st.column_config.NumberColumn(min_value=0.0,max_value=100.0,step=0.5,format="%.2f %%")},key="offer_rows_editor")
+        st.markdown("""<style>div[data-testid="stDataEditor"]{border:1px solid #b9ddec;border-radius:12px;overflow:hidden} div[data-testid="stDataEditor"] [role="columnheader"]{background:#dff3fb!important;color:#163746!important;font-weight:700!important} div[data-testid="stDataEditor"] [role="gridcell"]{background:#f8fbfd!important;color:#17242b!important;border-color:#dbe8ee!important}</style>""",unsafe_allow_html=True)
+        cols=["Codice","Descrizione","Quantità","Disponibilità","Listino unitario","Sconto %","Prezzo netto","Totale netto"]
+        edited=st.data_editor(edit[cols],use_container_width=True,hide_index=True,disabled=["Codice","Descrizione","Disponibilità","Listino unitario","Prezzo netto","Totale netto"],column_config={"Quantità":st.column_config.NumberColumn(min_value=1,step=1),"Listino unitario":st.column_config.NumberColumn(format="€ %.2f"),"Sconto %":st.column_config.NumberColumn(min_value=0.0,max_value=100.0,step=0.5,format="%.2f %%"),"Prezzo netto":st.column_config.NumberColumn(format="€ %.2f"),"Totale netto":st.column_config.NumberColumn(format="€ %.2f")},key="offer_rows_editor")
         for i,row_edit in edited.iterrows():
             st.session_state.offer_cart[i]["qty"]=int(row_edit["Quantità"])
             st.session_state.offer_cart[i]["line_discount"]=float(row_edit["Sconto %"])
@@ -6457,8 +6461,6 @@ def admin_offer_page(user):
         view["Sconto %"]=pd.to_numeric(view["line_discount"],errors="coerce").fillna(default_line_discount)
         view["Prezzo netto"]=view["Listino unitario"]*(1-view["Sconto %"]/100.0)*(1+float(markup)/100.0)
         view["Totale netto"]=view["Prezzo netto"]*view["qty"]
-        result=view[["code","description","qty","Listino unitario","Sconto %","Prezzo netto","Totale netto"]].rename(columns={"code":"Codice","description":"Descrizione","qty":"Quantità"})
-        st.dataframe(result,use_container_width=True,hide_index=True,column_config={"Listino unitario":st.column_config.NumberColumn(format="€ %.2f"),"Prezzo netto":st.column_config.NumberColumn(format="€ %.2f"),"Totale netto":st.column_config.NumberColumn(format="€ %.2f")})
         st.caption("* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.")
         total_listino=float(view["Totale listino"].sum())
         goods_net=float(view["Totale netto"].sum()); transport_value=goods_net*float(transport)/100.0; grand=goods_net+transport_value+float(mif)
