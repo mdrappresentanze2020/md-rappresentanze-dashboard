@@ -6330,7 +6330,7 @@ with st.sidebar:
     elif user.get("role")=="admin":
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
-            "Ordini e logistica":["Disponibilità","Richieste prenotazione","Richiesta di offerta","Ordini Clienti","Conferme Ordine","DDT"],
+            "Ordini e logistica":["Disponibilità","Crea offerta","Richieste prenotazione","Richiesta di offerta","Ordini Clienti","Conferme Ordine","DDT"],
             "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Aggiorna dati"],
             "NEWS":["Gestione News"],
             "Appuntamenti":["Richiesta appuntamento"],
