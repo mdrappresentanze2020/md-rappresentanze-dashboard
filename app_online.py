@@ -6059,6 +6059,72 @@ def offer_customer_identity(user):
     return code,name
 
 def user_offer_page(user):
+    if user.get("role")!="availability_only":
+        st.error("Sezione disponibile soltanto negli accessi USER."); st.stop()
+    st.title("Crea offerta")
+    st.caption("Seleziona i prodotti, applica gli sconti e genera il PDF con i soli prezzi netti.")
+    try: df=parse_offer_price_list(current_price_list_bytes())
+    except Exception as exc: st.error(f"Listino prodotti non disponibile: {exc}"); st.stop()
+    customer_code,default_customer=offer_customer_identity(user)
+    st.session_state.setdefault("offer_cart",[])
+    editing=st.session_state.get("editing_offer_data") or {}
+    customer_name=st.text_input("Cliente / destinatario offerta",value=editing.get("customer_name") or default_customer,key="offer_customer")
+    customer_address=st.text_area("Riferimenti cliente / indirizzo",value=editing.get("customer_address") or "",placeholder="Indirizzo, CAP, città, referente, telefono o e-mail",key="offer_address",height=90)
+    reference=st.text_input("Riferimento offerta",value=f"OFF-{datetime.now().strftime('%Y%m%d-%H%M')}",key="offer_reference")
+    query=st.text_input("Cerca prodotto per codice o descrizione",key="offer_search")
+    filtered=df
+    if query.strip():
+        q=query.strip().lower(); filtered=df[df["CodArt"].str.lower().str.contains(q,na=False)|df["DesArt1"].str.lower().str.contains(q,na=False)]
+    filtered=filtered.head(100)
+    options=[f"{r.CodArt} | {r.DesArt1} | {euro(float(r.PrezzoListino))}" for r in filtered.itertuples()]
+    if options:
+        selected=st.selectbox("Prodotto",options,key="offer_product")
+        idx=options.index(selected); row=filtered.iloc[idx]
+        availability=offer_availability_map().get(str(row["CodArt"]).strip().upper(),"-")
+        st.caption(f"Disponibilità: {availability}*   * Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.")
+        qty=st.number_input("Quantità",min_value=1,max_value=999,value=1,step=1,key="offer_qty")
+        if st.button("Aggiungi all'offerta",type="primary",key="offer_add"):
+            st.session_state.offer_cart.append({"code":row["CodArt"],"description":row["DesArt1"],"price":float(row["PrezzoListino"]),"qty":int(qty)})
+            st.rerun()
+    else: st.warning("Nessun prodotto trovato.")
+    if st.session_state.offer_cart:
+        st.subheader("Condizioni economiche")
+        d1,d2,tr,mi=st.columns(4)
+        discount1=d1.number_input("Sconto 1 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount1")
+        discount2=d2.number_input("Sconto 2 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount2")
+        transport=tr.number_input("Trasporto (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_transport")
+        mif=mi.number_input("Quota MIF (€)",min_value=0.0,value=0.0,step=1.0,key="offer_mif")
+        factor=(1-float(discount1)/100.0)*(1-float(discount2)/100.0)
+        view=pd.DataFrame(st.session_state.offer_cart)
+        view["Prezzo netto"]=view["price"]*factor
+        view["Totale netto"]=view["Prezzo netto"]*view["qty"]
+        availability_map=offer_availability_map()
+        view["Disponibilità"]=view["code"].astype(str).str.strip().str.upper().map(lambda c:f"{availability_map.get(c,'-')}*")
+        display=view[["code","description","qty","Disponibilità","Prezzo netto","Totale netto"]].rename(columns={"code":"Codice","description":"Descrizione","qty":"Quantità"})
+        st.dataframe(display,use_container_width=True,hide_index=True)
+        st.caption("* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.")
+        goods_net=float(view["Totale netto"].sum()); transport_value=goods_net*float(transport)/100.0; grand=goods_net+transport_value+float(mif)
+        m1,m2,m3=st.columns(3)
+        m1.metric("Totale prodotti netto",euro(goods_net)); m2.metric(f"Trasporto {float(transport):.2f}% + MIF".replace(".",","),euro(transport_value+float(mif))); m3.metric("Totale offerta",euro(grand))
+        remove=st.selectbox("Rimuovi una riga",range(len(st.session_state.offer_cart)),format_func=lambda i:f"{st.session_state.offer_cart[i]['code']} - {st.session_state.offer_cart[i]['description']}",key="offer_remove_select")
+        a,b=st.columns(2)
+        if a.button("Rimuovi riga",key="offer_remove"):
+            st.session_state.offer_cart.pop(remove); st.rerun()
+        if b.button("Svuota offerta",key="offer_clear"):
+            st.session_state.offer_cart=[]; st.rerun()
+        notes=st.text_area("Note dell'offerta",key="offer_notes")
+        payload={"customer_name":customer_name,"customer_address":customer_address,"notes":notes,"discount1":discount1,"discount2":discount2,"transport":transport,"mif":mif,"rows":st.session_state.offer_cart}
+        if st.button("Salva offerta",type="primary",key="save_offer"):
+            oid=save_offer_data(user,reference,payload,st.session_state.get("editing_offer_id"),"Bozza"); st.session_state["editing_offer_id"]=oid; st.success("Offerta salvata.")
+        pdf=build_offer_pdf(customer_name,customer_address,reference,notes,st.session_state.offer_cart,discount1,discount2,transport,mif)
+        if pdf is None:
+            st.error("Generazione PDF non disponibile: manca reportlab nell'ambiente Streamlit.")
+        else:
+            st.download_button("Genera e scarica PDF stampabile",data=pdf,file_name=f"{reference or 'offerta'}.pdf",mime="application/pdf",type="primary",key="offer_pdf")
+    else: st.info("Aggiungi almeno un prodotto per creare l'offerta.")
+
+
+def admin_offer_page(user):
     if user.get("role")!="admin":
         st.error("Sezione riservata all'amministratore."); st.stop()
     st.title("Crea offerta")
@@ -6325,12 +6391,12 @@ with st.sidebar:
         st.rerun()
     if user.get("role")=="availability_only":
         menu_groups={
-            "Consultazione":["Disponibilità","Listini","Le mie offerte"],
+            "Consultazione":["Disponibilità","Listini","Crea offerta","Le mie offerte"],
         }
     elif user.get("role")=="admin":
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
-            "Ordini e logistica":["Disponibilità","Crea offerta","Richieste prenotazione","Richiesta di offerta","Ordini Clienti","Conferme Ordine","DDT"],
+            "Ordini e logistica":["Disponibilità","Crea offerta Admin","Richieste prenotazione","Richiesta di offerta","Ordini Clienti","Conferme Ordine","DDT"],
             "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Aggiorna dati"],
             "NEWS":["Gestione News"],
             "Appuntamenti":["Richiesta appuntamento"],
@@ -6377,6 +6443,7 @@ if page=="Le mie offerte": offers_page(user,False);st.stop()
 if page=="Offerte cliente": offers_page(user,True);st.stop()
 if page=="Gestione listini USER": catalog_management_page(user);st.stop()
 if page=="Listini": user_catalogs_page(user);st.stop()
+if page=="Crea offerta Admin": admin_offer_page(user);st.stop()
 if page=="Crea offerta": user_offer_page(user);st.stop()
 if page=="Disponibilità": availability_page(user);st.stop()
 if page=="Richieste prenotazione": booking_requests_page(user);st.stop()
