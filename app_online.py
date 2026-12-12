@@ -6057,23 +6057,30 @@ def parse_offer_price_list(content):
                 if price>0: df.at[i,"PrezzoListino"]=price
                 if match.get("model"): df.at[i,"Modello"]=str(match.get("model"))
                 if match.get("description"): df.at[i,"DesArt1"]=str(match.get("description"))
-    # Descrizioni e immagini arrivano dal database semplificato; i prezzi restano nei listini già caricati.
+    # Descrizioni e immagini/QR sono gestiti con due database separati.
     for col in ["short_description","full_description","product_image_bytes","qr_code_bytes"]:
         if col not in df.columns: df[col]=""
-    content_asset=load_catalog_asset("product_content_xlsx")
-    if content_asset:
-        try:
-            content_db=parse_product_content_database(bytes(content_asset["content"]))
-            for i,row in df.iterrows():
-                match=content_db.get(normalize_product_text(row.get("CodArt", ""))) or content_db.get(normalize_product_text(row.get("Modello", "")))
-                if match:
-                    df.at[i,"short_description"]=match.get("short_description","")
-                    df.at[i,"full_description"]=match.get("full_description","")
-                    df.at[i,"product_image_bytes"]=match.get("product_image_bytes","")
-                    df.at[i,"qr_code_bytes"]=match.get("qr_code_bytes","")
-                    if match.get("short_description"): df.at[i,"DesArt1"]=match["short_description"]
-        except Exception:
-            pass
+    desc_asset=load_catalog_asset("product_descriptions_xlsx")
+    media_asset=load_catalog_asset("product_content_xlsx")
+    try:
+        desc_db=parse_product_content_database(bytes(desc_asset["content"])) if desc_asset else {}
+    except Exception:
+        desc_db={}
+    try:
+        media_db=parse_product_content_database(bytes(media_asset["content"])) if media_asset else {}
+    except Exception:
+        media_db={}
+    for i,row in df.iterrows():
+        keys=[normalize_product_text(row.get("CodArt","")),normalize_product_text(row.get("Modello",""))]
+        desc_match=next((desc_db[k] for k in keys if k and k in desc_db),None)
+        media_match=next((media_db[k] for k in keys if k and k in media_db),None)
+        if desc_match:
+            df.at[i,"short_description"]=desc_match.get("short_description","")
+            df.at[i,"full_description"]=desc_match.get("full_description","")
+            if desc_match.get("short_description"): df.at[i,"DesArt1"]=desc_match["short_description"]
+        if media_match:
+            df.at[i,"product_image_bytes"]=media_match.get("product_image_bytes","")
+            df.at[i,"qr_code_bytes"]=media_match.get("qr_code_bytes","")
     df["SearchKey"]=(df["CodArt"].astype(str)+" "+df["DesArt1"].astype(str)+" "+df["Modello"].astype(str)).map(normalize_product_text)
     return df.drop_duplicates(subset=["CodArt"],keep="first").reset_index(drop=True)
 
@@ -6082,7 +6089,7 @@ def catalog_management_page(user):
         st.error("Sezione riservata esclusivamente all'amministratore."); st.stop()
     st.title("Database offerte")
     st.info("Carica qui le nuove versioni. Al salvataggio sostituiscono immediatamente quelle pubblicate.")
-    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_content_xlsx","Database immagini e QR code (A-D)",["xlsx"])]:
+    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_descriptions_xlsx","Database descrizioni sintetiche e complete",["xlsx"]),("product_content_xlsx","Database immagini e QR code",["xlsx"])]:
         current=load_catalog_asset(key)
         st.subheader(label)
         if current: st.caption(f"Pubblicato: {current['filename']} - aggiornato {current['updated_at']}")
@@ -6096,7 +6103,7 @@ def catalog_management_page(user):
                     raise ValueError("Il file selezionato e vuoto.")
                 if key=="price_list_xlsx":
                     parse_offer_price_list(data)
-                if key=="product_content_xlsx":
+                if key in {"product_content_xlsx","product_descriptions_xlsx"}:
                     parsed=parse_product_content_database(data)
                     if not parsed:
                         raise ValueError("Nessun modello/codice leggibile trovato nel database Excel.")
@@ -6228,7 +6235,14 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     story.append(Spacer(1,5*mm)); story.append(Paragraph('* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.',ParagraphStyle('note',parent=styles['BodyText'],fontSize=8)))
     if notes: story += [Spacer(1,4*mm),Paragraph('<b>Note</b><br/>'+notes,styles['BodyText'])]
     # SCHEDE PRODOTTO NUMERATE. Recupera sempre i dati dal database pubblicato.
+    description_records={}
     content_records={}
+    try:
+        description_asset=load_catalog_asset("product_descriptions_xlsx")
+        if description_asset:
+            description_records=parse_product_content_database(bytes(description_asset["content"]))
+    except Exception:
+        description_records={}
     try:
         content_asset=load_catalog_asset("product_content_xlsx")
         if content_asset:
@@ -6237,10 +6251,17 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         content_records={}
     for i,r in enumerate(rows,1):
         lookup_keys=[normalize_product_text(r.get("model","")),normalize_product_text(PRODUCT_MODEL_MAP.get(str(r.get("code","")).strip(),"")),normalize_product_text(r.get("description","")),normalize_product_text(r.get("code",""))]
-        product_rec={}
+        description_rec={}
+        media_rec={}
         for lookup_key in lookup_keys:
-            if lookup_key and lookup_key in content_records:
-                product_rec=content_records[lookup_key]; break
+            if not description_rec and lookup_key and lookup_key in description_records:
+                description_rec=description_records[lookup_key]
+            if not media_rec and lookup_key and lookup_key in content_records:
+                media_rec=content_records[lookup_key]
+        # Le descrizioni prevalgono solo sui campi testuali; immagini e QR restano dal relativo database.
+        product_rec=dict(media_rec)
+        for field in ("model","code","short_description","full_description"):
+            if description_rec.get(field): product_rec[field]=description_rec[field]
         story.append(PageBreak())
         model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or '')
         short_desc=str(product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
