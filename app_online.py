@@ -6777,6 +6777,17 @@ div[data-testid="stDataEditor"] [aria-selected="true"],div[data-testid="stDataEd
         goods_net=float(view["Totale netto"].sum()); transport_value=goods_net*float(transport)/100.0; grand=goods_net+transport_value+float(mif)
         m0,m1,m2,m3=st.columns(4)
         m0.metric("Listino totale",euro(total_listino)); m1.metric("Totale prodotti netto",euro(goods_net)); m2.metric(f"Trasporto {float(transport):.2f}% + MIF".replace(".",","),euro(transport_value+float(mif))); m3.metric("Totale offerta",euro(grand))
+        # V120: visualizzazione dati tecnici HOME, separata dalla tabella economica.
+        home_rows=[]
+        for item in st.session_state.offer_cart:
+            details=str(item.get("technical_details","")).strip()
+            if details:
+                home_rows.append({"Codice":item.get("code",""),"Sigla":offer_visible_model(item),"Dati tecnici HOME":details})
+        if home_rows:
+            st.markdown("#### Dati tecnici HOME associati")
+            st.caption("Dati letti dal Database tecnico HOME pubblicato. La tabella economica dell'offerta resta invariata.")
+            st.dataframe(light_table(pd.DataFrame(home_rows)),use_container_width=True,hide_index=True)
+
         remove=st.selectbox("Rimuovi una riga",range(len(st.session_state.offer_cart)),format_func=lambda i:f"{st.session_state.offer_cart[i]['code']} - {st.session_state.offer_cart[i]['description']}",key="offer_remove_select")
         a,b=st.columns(2)
         if a.button("Rimuovi riga",key="offer_remove"):
