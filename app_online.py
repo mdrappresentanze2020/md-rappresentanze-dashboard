@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V118: integra il database tecnico HOME separato, senza modificare il database descrizioni/immagini/QR.
 # V117: forza il tema chiaro anche per il canvas Glide delle tabelle offerte.
 os.environ.setdefault("STREAMLIT_THEME_BASE", "light")
 os.environ.setdefault("STREAMLIT_THEME_BACKGROUND_COLOR", "#FFFFFF")
@@ -5911,41 +5912,6 @@ def normalize_product_text(value):
     value=str(value or "").upper().strip()
     return re.sub(r"[^A-Z0-9]","",value)
 
-def product_family(value):
-    """Restituisce la famiglia commerciale del modello, ignorando taglia/configurazione finale."""
-    text=str(value or "").upper().strip()
-    # Famiglie confermate dalla Guida Clivet e ricorrenti nei listini.
-    families=[
-        "MSAN8-X","MSAN8-Y","MSAN6-XMI","CVT8-X","MV6R-XMI",
-        "Q1DN-3A-XY","Q1DN-3-XY","Q2DN-3-XY","Q4AN-3-XY","Q4DN-3-XY",
-        "CNT2-3-XY","CNT3-3-XY","CNFA-3-XY","CN-3-XY",
-        "GWMNB-3-XY","GWMN-3-XY","DZGF3B-3-XY","DZDF4-3-XY","DZDF5-3-XY",
-        "DDLC-3-XY","HWM-2-XMI","HRV-DXL-3-XY","HRV-DX-3-XY","HRV-3"
-    ]
-    compact=re.sub(r"\s+","",text)
-    for family in sorted(families,key=len,reverse=True):
-        if compact.startswith(re.sub(r"\s+","",family)):
-            return family
-    # fallback generico: elimina solo la taglia finale, senza alterare il modello base.
-    return re.sub(r"\s+(?:D?\d+(?:[.,]\d+)?[A-Z]?)$","",text).strip() or text
-
-def find_family_content(records, model="", code=""):
-    # 1 codice/modello esatto, 2 famiglia commerciale.
-    for value in (code,model):
-        k=normalize_product_text(value)
-        if k and k in records: return records[k]
-    fam=product_family(model)
-    fk=normalize_product_text(fam)
-    if fk and fk in records: return records[fk]
-    # accetta anche una riga dell'archivio riferita a una qualsiasi taglia della stessa famiglia.
-    candidates=[]
-    for rec in records.values():
-        if not isinstance(rec,dict): continue
-        if product_family(rec.get("model",""))==fam:
-            score=bool(rec.get("product_image_bytes"))+bool(rec.get("qr_code_bytes"))
-            candidates.append((score,rec))
-    return max(candidates,key=lambda x:x[0])[1] if candidates else None
-
 @st.cache_data(show_spinner=False, ttl=300)
 def parse_product_content_database(content):
     from openpyxl import load_workbook
@@ -6092,39 +6058,67 @@ def parse_offer_price_list(content):
                 if price>0: df.at[i,"PrezzoListino"]=price
                 if match.get("model"): df.at[i,"Modello"]=str(match.get("model"))
                 if match.get("description"): df.at[i,"DesArt1"]=str(match.get("description"))
-    # Descrizioni e immagini/QR sono gestiti con due database separati.
+    # Descrizioni e immagini arrivano dal database semplificato; i prezzi restano nei listini già caricati.
     for col in ["short_description","full_description","product_image_bytes","qr_code_bytes"]:
         if col not in df.columns: df[col]=""
-    desc_asset=load_catalog_asset("product_descriptions_xlsx")
-    media_asset=load_catalog_asset("product_content_xlsx")
-    try:
-        desc_db=parse_product_content_database(bytes(desc_asset["content"])) if desc_asset else {}
-    except Exception:
-        desc_db={}
-    try:
-        media_db=parse_product_content_database(bytes(media_asset["content"])) if media_asset else {}
-    except Exception:
-        media_db={}
-    for i,row in df.iterrows():
-        keys=[normalize_product_text(row.get("CodArt","")),normalize_product_text(row.get("Modello",""))]
-        desc_match=next((desc_db[k] for k in keys if k and k in desc_db),None)
-        media_match=find_family_content(media_db,row.get("Modello",""),row.get("CodArt",""))
-        if desc_match:
-            df.at[i,"short_description"]=desc_match.get("short_description","")
-            df.at[i,"full_description"]=desc_match.get("full_description","")
-            if desc_match.get("short_description"): df.at[i,"DesArt1"]=desc_match["short_description"]
-        if media_match:
-            df.at[i,"product_image_bytes"]=media_match.get("product_image_bytes","")
-            df.at[i,"qr_code_bytes"]=media_match.get("qr_code_bytes","")
+    content_asset=load_catalog_asset("product_content_xlsx")
+    if content_asset:
+        try:
+            content_db=parse_product_content_database(bytes(content_asset["content"]))
+            for i,row in df.iterrows():
+                match=content_db.get(normalize_product_text(row.get("CodArt", ""))) or content_db.get(normalize_product_text(row.get("Modello", "")))
+                if match:
+                    df.at[i,"short_description"]=match.get("short_description","")
+                    df.at[i,"full_description"]=match.get("full_description","")
+                    df.at[i,"product_image_bytes"]=match.get("product_image_bytes","")
+                    df.at[i,"qr_code_bytes"]=match.get("qr_code_bytes","")
+                    if match.get("short_description"): df.at[i,"DesArt1"]=match["short_description"]
+        except Exception:
+            pass
     df["SearchKey"]=(df["CodArt"].astype(str)+" "+df["DesArt1"].astype(str)+" "+df["Modello"].astype(str)).map(normalize_product_text)
     return df.drop_duplicates(subset=["CodArt"],keep="first").reset_index(drop=True)
+
+@st.cache_data(show_spinner=False)
+def parse_home_technical_database(content):
+    """Valida e legge il database tecnico HOME mantenendolo separato dal database immagini/QR."""
+    if not content:
+        return {"products": [], "models": [], "matrices": []}
+    book=pd.ExcelFile(io.BytesIO(content),engine="openpyxl")
+    required={"HOME_PRODOTTI","HOME_RESE_MATRICI","HOME_RESE_MODELLI"}
+    missing=required-set(book.sheet_names)
+    if missing:
+        raise ValueError("Database tecnico HOME non riconosciuto. Mancano i fogli: "+", ".join(sorted(missing)))
+    products=pd.read_excel(io.BytesIO(content),sheet_name="HOME_PRODOTTI",engine="openpyxl").fillna("")
+    models=pd.read_excel(io.BytesIO(content),sheet_name="HOME_RESE_MODELLI",engine="openpyxl").fillna("")
+    matrices=pd.read_excel(io.BytesIO(content),sheet_name="HOME_RESE_MATRICI",header=None,engine="openpyxl").fillna("")
+    if products.empty:
+        raise ValueError("Il foglio HOME_PRODOTTI e vuoto.")
+    if models.empty:
+        raise ValueError("Il foglio HOME_RESE_MODELLI e vuoto.")
+    size_col=next((c for c in models.columns if normalize_product_text(c)==normalize_product_text("GRANDEZZA")),None)
+    if size_col is not None and any(str(v).strip()=="1" for v in models[size_col].tolist()):
+        raise ValueError("Rilevata la falsa grandezza 1 nel foglio HOME_RESE_MODELLI.")
+    return {
+        "products": products.to_dict("records"),
+        "models": models.to_dict("records"),
+        "matrices": matrices.values.tolist(),
+    }
+
+def load_home_technical_database():
+    asset=load_catalog_asset("home_technical_xlsx")
+    if not asset:
+        return {"products": [], "models": [], "matrices": []}
+    try:
+        return parse_home_technical_database(bytes(asset["content"]))
+    except Exception:
+        return {"products": [], "models": [], "matrices": []}
 
 def catalog_management_page(user):
     if user.get("role")!="admin":
         st.error("Sezione riservata esclusivamente all'amministratore."); st.stop()
     st.title("Database offerte")
     st.info("Carica qui le nuove versioni. Al salvataggio sostituiscono immediatamente quelle pubblicate.")
-    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_descriptions_xlsx","Database descrizioni sintetiche e complete",["xlsx"]),("product_content_xlsx","Database immagini e QR code per famiglia",["xlsx"])]:
+    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_content_xlsx","Database immagini e QR code (A-D)",["xlsx"]),("home_technical_xlsx","Database tecnico HOME - prodotti e rese",["xlsx"])]: 
         current=load_catalog_asset(key)
         st.subheader(label)
         if current: st.caption(f"Pubblicato: {current['filename']} - aggiornato {current['updated_at']}")
@@ -6138,13 +6132,18 @@ def catalog_management_page(user):
                     raise ValueError("Il file selezionato e vuoto.")
                 if key=="price_list_xlsx":
                     parse_offer_price_list(data)
-                if key in {"product_content_xlsx","product_descriptions_xlsx"}:
+                if key=="product_content_xlsx":
                     parsed=parse_product_content_database(data)
                     if not parsed:
                         raise ValueError("Nessun modello/codice leggibile trovato nel database Excel.")
+                if key=="home_technical_xlsx":
+                    parsed_technical=parse_home_technical_database(data)
+                    if not parsed_technical.get("products") or not parsed_technical.get("models"):
+                        raise ValueError("Database tecnico HOME privo di prodotti o rese modello.")
                 save_catalog_asset(key,upload.name,data)
                 parse_offer_price_list.clear()
                 parse_product_content_database.clear()
+                parse_home_technical_database.clear()
                 load_catalog_asset.clear()
                 published=load_catalog_asset(key)
                 if not published or published.get("filename") != upload.name:
@@ -6270,14 +6269,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     story.append(Spacer(1,5*mm)); story.append(Paragraph('* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.',ParagraphStyle('note',parent=styles['BodyText'],fontSize=8)))
     if notes: story += [Spacer(1,4*mm),Paragraph('<b>Note</b><br/>'+notes,styles['BodyText'])]
     # SCHEDE PRODOTTO NUMERATE. Recupera sempre i dati dal database pubblicato.
-    description_records={}
     content_records={}
-    try:
-        description_asset=load_catalog_asset("product_descriptions_xlsx")
-        if description_asset:
-            description_records=parse_product_content_database(bytes(description_asset["content"]))
-    except Exception:
-        description_records={}
     try:
         content_asset=load_catalog_asset("product_content_xlsx")
         if content_asset:
@@ -6286,20 +6278,10 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         content_records={}
     for i,r in enumerate(rows,1):
         lookup_keys=[normalize_product_text(r.get("model","")),normalize_product_text(PRODUCT_MODEL_MAP.get(str(r.get("code","")).strip(),"")),normalize_product_text(r.get("description","")),normalize_product_text(r.get("code",""))]
-        description_rec={}
-        media_rec={}
+        product_rec={}
         for lookup_key in lookup_keys:
-            if not description_rec and lookup_key and lookup_key in description_records:
-                description_rec=description_records[lookup_key]
-            if not media_rec and lookup_key and lookup_key in content_records:
-                media_rec=content_records[lookup_key]
-        # Media condivisi per famiglia: una sola immagine/QR puo' servire tutte le taglie della stessa serie.
-        family_media=find_family_content(content_records,r.get("model","") or PRODUCT_MODEL_MAP.get(str(r.get("code","")).strip(),""),r.get("code",""))
-        if family_media: media_rec=family_media
-        # Le descrizioni prevalgono solo sui campi testuali; immagini e QR restano dal relativo database.
-        product_rec=dict(media_rec)
-        for field in ("model","code","short_description","full_description"):
-            if description_rec.get(field): product_rec[field]=description_rec[field]
+            if lookup_key and lookup_key in content_records:
+                product_rec=content_records[lookup_key]; break
         story.append(PageBreak())
         model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or '')
         short_desc=str(product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
