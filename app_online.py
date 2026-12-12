@@ -6120,6 +6120,19 @@ def app_asset(filename):
     return os.path.join(os.path.dirname(os.path.abspath(__file__)),filename)
 
 
+def offer_visible_model(item):
+    model = str(item.get("model") or "").strip()
+    desc = str(item.get("description") or "").strip()
+    if model and model.lower() != desc.lower():
+        return model
+    code = str(item.get("code") or "").strip()
+    mapped = str(PRODUCT_MODEL_MAP.get(code, "") or "").strip()
+    if mapped:
+        return mapped
+    import re as _re
+    m = _re.search(r"\b([A-Z]{2,}[A-Z0-9-]*\s*[0-9]+[A-Z]?)\b", desc.upper())
+    return m.group(1).strip() if m else model
+
 def build_offer_pdf(customer_name, customer_address, reference, notes, rows, discount1, discount2, transport, mif, discount3=0.0, discount4=0.0, discount5=0.0, markup=0.0):
     try:
         from reportlab.lib import colors
@@ -6385,7 +6398,8 @@ def user_offer_page(user):
         edit["Listino unitario"]=pd.to_numeric(edit["price"],errors="coerce").fillna(0.0)
         edit["Sconto %"]=pd.to_numeric(edit["line_discount"],errors="coerce").fillna(default_line_discount)
         edit=edit.rename(columns={"code":"Codice","description":"Descrizione","qty":"Quantità"})
-        edit["Sigla"]=edit["model"].fillna("").astype(str) if "model" in edit.columns else ""
+        st.markdown('\n<style>\ndiv[data-testid="stDataEditor"],div[data-testid="stDataEditor"]>div,div[data-testid="stDataEditor"] [class*="glideDataEditor"],div[data-testid="stDataEditor"] [class*="gdg"]{background:#ffffff!important;color:#17242b!important}\ndiv[data-testid="stDataEditor"] canvas{background:#ffffff!important}\ndiv[data-testid="stDataEditor"] [role="columnheader"]{background:#eaf7fc!important;color:#163746!important}\ndiv[data-testid="stDataEditor"] [role="gridcell"]{background:#ffffff!important;color:#17242b!important;border-color:#dbe8ee!important}\n</style>\n', unsafe_allow_html=True)
+        edit["Sigla"]=[offer_visible_model(x) for x in st.session_state.offer_cart]
         availability_map=offer_availability_map()
         edit["Disponibilità"]=edit["Codice"].astype(str).str.strip().str.upper().map(lambda c:f"{availability_map.get(c,'-')}*")
         edited=st.data_editor(edit[["Codice","Sigla","Descrizione","Quantità","Disponibilità","Listino unitario","Sconto %"]],use_container_width=True,hide_index=True,disabled=["Codice","Sigla","Descrizione","Disponibilità","Listino unitario"],column_config={"Quantità":st.column_config.NumberColumn(min_value=1,step=1),"Listino unitario":st.column_config.NumberColumn(format="€ %.2f"),"Sconto %":st.column_config.NumberColumn(min_value=0.0,max_value=100.0,step=0.5,format="%.2f %%")},key="offer_rows_editor")
@@ -6607,7 +6621,8 @@ def admin_offer_page(user):
         edit["Prezzo netto"]=edit["Listino unitario"]*(1-edit["Sconto %"]/100.0)*(1+float(markup)/100.0)
         edit["Totale netto"]=edit["Prezzo netto"]*pd.to_numeric(edit["qty"],errors="coerce").fillna(1)
         edit=edit.rename(columns={"code":"Codice","description":"Descrizione","qty":"Quantità"})
-        edit["Sigla"]=edit["model"].fillna("").astype(str) if "model" in edit.columns else ""
+        st.markdown('\n<style>\ndiv[data-testid="stDataEditor"],div[data-testid="stDataEditor"]>div,div[data-testid="stDataEditor"] [class*="glideDataEditor"],div[data-testid="stDataEditor"] [class*="gdg"]{background:#ffffff!important;color:#17242b!important}\ndiv[data-testid="stDataEditor"] canvas{background:#ffffff!important}\ndiv[data-testid="stDataEditor"] [role="columnheader"]{background:#eaf7fc!important;color:#163746!important}\ndiv[data-testid="stDataEditor"] [role="gridcell"]{background:#ffffff!important;color:#17242b!important;border-color:#dbe8ee!important}\n</style>\n', unsafe_allow_html=True)
+        edit["Sigla"]=[offer_visible_model(x) for x in st.session_state.offer_cart]
         edit["Disponibilità"]=edit["Codice"].astype(str).str.strip().str.upper().map(lambda c:f"{availability_map.get(c,'-')}*")
         st.markdown("""<style>
 div[data-testid="stDataEditor"]{border:1px solid #b9ddec;border-radius:12px;overflow:hidden;background:#ffffff!important;color:#17242b!important}
