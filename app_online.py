@@ -6187,7 +6187,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             if lookup_key and lookup_key in content_records:
                 product_rec=content_records[lookup_key]; break
         story.append(PageBreak())
-        model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or r.get('description') or '')
+        model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or '')
         short_desc=str(product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
         full_desc=str(product_rec.get('full_description') or r.get('full_description') or r.get('description_complete') or r.get('description') or '')
         story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
@@ -6385,7 +6385,7 @@ def user_offer_page(user):
         edit["Listino unitario"]=pd.to_numeric(edit["price"],errors="coerce").fillna(0.0)
         edit["Sconto %"]=pd.to_numeric(edit["line_discount"],errors="coerce").fillna(default_line_discount)
         edit=edit.rename(columns={"code":"Codice","description":"Descrizione","qty":"Quantità"})
-        edit["Sigla"]=edit["model"] if "model" in edit.columns else edit["Descrizione"]
+        edit["Sigla"]=edit["model"].fillna("").astype(str) if "model" in edit.columns else ""
         availability_map=offer_availability_map()
         edit["Disponibilità"]=edit["Codice"].astype(str).str.strip().str.upper().map(lambda c:f"{availability_map.get(c,'-')}*")
         edited=st.data_editor(edit[["Codice","Sigla","Descrizione","Quantità","Disponibilità","Listino unitario","Sconto %"]],use_container_width=True,hide_index=True,disabled=["Codice","Sigla","Descrizione","Disponibilità","Listino unitario"],column_config={"Quantità":st.column_config.NumberColumn(min_value=1,step=1),"Listino unitario":st.column_config.NumberColumn(format="€ %.2f"),"Sconto %":st.column_config.NumberColumn(min_value=0.0,max_value=100.0,step=0.5,format="%.2f %%")},key="offer_rows_editor")
@@ -6607,7 +6607,7 @@ def admin_offer_page(user):
         edit["Prezzo netto"]=edit["Listino unitario"]*(1-edit["Sconto %"]/100.0)*(1+float(markup)/100.0)
         edit["Totale netto"]=edit["Prezzo netto"]*pd.to_numeric(edit["qty"],errors="coerce").fillna(1)
         edit=edit.rename(columns={"code":"Codice","description":"Descrizione","qty":"Quantità"})
-        edit["Sigla"]=edit["model"] if "model" in edit.columns else edit["Descrizione"]
+        edit["Sigla"]=edit["model"].fillna("").astype(str) if "model" in edit.columns else ""
         edit["Disponibilità"]=edit["Codice"].astype(str).str.strip().str.upper().map(lambda c:f"{availability_map.get(c,'-')}*")
         st.markdown("""<style>
 div[data-testid="stDataEditor"]{border:1px solid #b9ddec;border-radius:12px;overflow:hidden;background:#ffffff!important;color:#17242b!important}
@@ -6615,6 +6615,8 @@ div[data-testid="stDataEditor"]>div,div[data-testid="stDataEditor"] [data-testid
 div[data-testid="stDataEditor"] [role="columnheader"]{background:#dff3fb!important;color:#163746!important;font-weight:700!important}
 div[data-testid="stDataEditor"] [role="gridcell"]{background:#ffffff!important;color:#17242b!important;border-color:#dbe8ee!important}
 div[data-testid="stDataEditor"] canvas{background:#ffffff!important}
+div[data-testid="stDataEditor"] *{color:#17242b!important}
+div[data-testid="stDataEditor"] [aria-selected="true"],div[data-testid="stDataEditor"] [aria-disabled="true"]{background:#ffffff!important;color:#17242b!important}
 </style>""",unsafe_allow_html=True)
         cols=["Codice","Sigla","Descrizione","Quantità","Disponibilità","Listino unitario","Sconto %","Prezzo netto","Totale netto"]
         edited=st.data_editor(edit[cols],use_container_width=True,hide_index=True,disabled=["Codice","Sigla","Descrizione","Disponibilità","Listino unitario","Prezzo netto","Totale netto"],column_config={"Quantità":st.column_config.NumberColumn(min_value=1,step=1),"Listino unitario":st.column_config.NumberColumn(format="€ %.2f"),"Sconto %":st.column_config.NumberColumn(min_value=0.0,max_value=100.0,step=0.5,format="%.2f %%"),"Prezzo netto":st.column_config.NumberColumn(format="€ %.2f"),"Totale netto":st.column_config.NumberColumn(format="€ %.2f")},key="offer_rows_editor")
