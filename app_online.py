@@ -482,6 +482,27 @@ div[class*="st-key-booking_delete_request_"] button:hover{background:#fff1f0!imp
 }
 .mobile-client-head{display:none}
 @media (max-width:600px){.desktop-client-head{display:none!important}.mobile-client-head{display:inline!important}.mobile-client-head small{font-size:14px!important;font-weight:500!important}}
+
+/* V115 - tabelle sempre chiare */
+[data-testid="stDataFrame"], [data-testid="stDataEditor"],
+[data-testid="stDataFrame"] > div, [data-testid="stDataEditor"] > div {
+  background:#ffffff !important; color:#17212b !important;
+  --gdg-bg-cell:#ffffff !important;
+  --gdg-bg-cell-medium:#f7fbfd !important;
+  --gdg-bg-header:#dff3fb !important;
+  --gdg-bg-header-has-focus:#cfeef9 !important;
+  --gdg-bg-header-hovered:#d5f0fa !important;
+  --gdg-text-dark:#17212b !important;
+  --gdg-text-medium:#29434f !important;
+  --gdg-text-light:#46616d !important;
+  --gdg-border-color:#d6e7ee !important;
+  --gdg-accent-color:#1598c8 !important;
+  --gdg-accent-light:rgba(21,152,200,.14) !important;
+}
+[data-testid="stDataFrame"] canvas, [data-testid="stDataEditor"] canvas {background:#ffffff !important;}
+[data-testid="stDataFrame"] [role="columnheader"], [data-testid="stDataEditor"] [role="columnheader"] {background:#dff3fb !important;color:#163746 !important;-webkit-text-fill-color:#163746 !important;font-weight:700 !important;}
+[data-testid="stDataFrame"] [role="gridcell"], [data-testid="stDataEditor"] [role="gridcell"] {background:#ffffff !important;color:#17212b !important;-webkit-text-fill-color:#17212b !important;border-color:#d6e7ee !important;}
+[data-testid="stDataEditor"] input {background:#ffffff !important;color:#17212b !important;-webkit-text-fill-color:#17212b !important;}
 </style>""", unsafe_allow_html=True)
 
 CATEGORIES = ["Applied", "Fancoil", "Home", "Split", "VRF"]
