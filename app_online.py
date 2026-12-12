@@ -6104,6 +6104,49 @@ def parse_home_technical_database(content):
         "matrices": matrices.values.tolist(),
     }
 
+def home_technical_offer_data(code, description="", model=""):
+    """Cerca i dati HOME nel database tecnico pubblicato senza alterare prezzi o immagini dell'offerta."""
+    try:
+        db=load_home_technical_database()
+    except Exception:
+        return {}
+    needles=[normalize_product_text(x) for x in (code, model, description) if str(x).strip()]
+    def field(rec, names):
+        for k,v in rec.items():
+            nk=normalize_product_text(k)
+            if any(normalize_product_text(n)==nk for n in names) and str(v).strip(): return v
+        return ""
+    product={}
+    for rec in db.get("products",[]):
+        hay=" ".join(normalize_product_text(v) for v in rec.values() if str(v).strip())
+        if any(n and n in hay for n in needles): product=rec; break
+    model_rec={}
+    model_needles=list(needles)
+    if product:
+        for k,v in product.items():
+            if any(x in normalize_product_text(k) for x in ("modello","sigla","grandezza","taglia")) and str(v).strip():
+                model_needles.append(normalize_product_text(v))
+    for rec in db.get("models",[]):
+        hay=" ".join(normalize_product_text(v) for v in rec.values() if str(v).strip())
+        if any(n and n in hay for n in model_needles): model_rec=rec; break
+    technical={}
+    for rec in (product,model_rec):
+        for k,v in rec.items():
+            if str(v).strip(): technical[str(k)]=v
+    return technical
+
+def enrich_offer_item_home(item):
+    tech=home_technical_offer_data(item.get("code",""),item.get("description",""),item.get("model",item.get("Modello","")))
+    if tech:
+        item["home_technical"]=tech
+        # Sintesi leggibile, senza sovrascrivere descrizioni/prezzi esistenti.
+        preferred=("resa","potenza","capacita","capacità","cop","eer","scop","seer","grandezza","taglia","modello")
+        parts=[]
+        for k,v in tech.items():
+            if any(p in normalize_product_text(k) for p in preferred) and str(v).strip(): parts.append(f"{k}: {v}")
+        if parts: item["technical_details"]=" | ".join(parts[:8])
+    return item
+
 def load_home_technical_database():
     asset=load_catalog_asset("home_technical_xlsx")
     if not asset:
@@ -6453,10 +6496,11 @@ def user_offer_page(user):
         st.caption(f"Disponibilità: {availability}*   * Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.")
         qty=st.number_input("Quantità",min_value=1,max_value=999,value=1,step=1,key="offer_qty")
         if st.button("Aggiungi all'offerta",type="primary",key="offer_add"):
-            st.session_state.offer_cart.append({"code":row["CodArt"],"description":row["DesArt1"],"price":float(row["PrezzoListino"]),"qty":int(qty)})
+            st.session_state.offer_cart.append(enrich_offer_item_home({"code":row["CodArt"],"description":row["DesArt1"],"model":row.get("Modello",""),"price":float(row["PrezzoListino"]),"qty":int(qty)}))
             st.rerun()
     else: st.warning("Nessun prodotto trovato.")
     if st.session_state.offer_cart:
+        st.session_state.offer_cart=[enrich_offer_item_home(dict(x)) if not x.get("home_technical") else x for x in st.session_state.offer_cart]
         st.subheader("Condizioni economiche")
         d1,d2,d3,d4,d5,dt,dm,de=st.columns(8)
         discount1=d1.number_input("Sconto 1 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount1")
@@ -6626,7 +6670,7 @@ def admin_offer_page(user):
         st.caption(f"Disponibilità: {availability}*   * Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.")
         qty=st.number_input("Quantità",min_value=1,max_value=999,value=1,step=1,key="offer_qty")
         if st.button("Aggiungi all'offerta",type="primary",key="offer_add"):
-            st.session_state.offer_cart.append({"code":row["CodArt"],"description":row["DesArt1"],"price":float(row["PrezzoListino"]),"qty":int(qty)})
+            st.session_state.offer_cart.append(enrich_offer_item_home({"code":row["CodArt"],"description":row["DesArt1"],"model":row.get("Modello",""),"price":float(row["PrezzoListino"]),"qty":int(qty)}))
             st.rerun()
     else: st.warning("Nessun prodotto trovato.")
     st.markdown("### Inserimento alternativo prodotti")
@@ -6640,7 +6684,7 @@ def admin_offer_page(user):
         if st.button("Aggiungi prodotto libero",key="offer_add_free"):
             if not free_code.strip() or not free_desc.strip(): st.error("Inserisci almeno codice e descrizione.")
             else:
-                st.session_state.offer_cart.append({"code":free_code.strip(),"description":free_desc.strip(),"price":float(free_price),"qty":int(free_qty)})
+                st.session_state.offer_cart.append(enrich_offer_item_home({"code":free_code.strip(),"description":free_desc.strip(),"price":float(free_price),"qty":int(free_qty)}))
                 st.rerun()
     with tab_excel:
         upload=st.file_uploader("Carica file Excel o CSV: può contenere Codice oppure Descrizione/Sigla, più la Quantità",type=["xlsx","xls","csv"],key="offer_excel_upload")
@@ -6672,6 +6716,7 @@ def admin_offer_page(user):
                 if added: st.rerun()
             except Exception as exc: st.error(f"Importazione non riuscita: {exc}")
     if st.session_state.offer_cart:
+        st.session_state.offer_cart=[enrich_offer_item_home(dict(x)) if not x.get("home_technical") else x for x in st.session_state.offer_cart]
         st.subheader("Condizioni economiche")
         d1,d2,d3,d4,d5,dt,dm,de=st.columns(8)
         discount1=d1.number_input("Sconto 1 (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="offer_discount1")
