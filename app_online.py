@@ -15,6 +15,13 @@ from datetime import datetime
 
 import pandas as pd
 import plotly.graph_objects as go
+import os
+# V117: forza il tema chiaro anche per il canvas Glide delle tabelle offerte.
+os.environ.setdefault("STREAMLIT_THEME_BASE", "light")
+os.environ.setdefault("STREAMLIT_THEME_BACKGROUND_COLOR", "#FFFFFF")
+os.environ.setdefault("STREAMLIT_THEME_SECONDARY_BACKGROUND_COLOR", "#F4FAFD")
+os.environ.setdefault("STREAMLIT_THEME_TEXT_COLOR", "#17212B")
+os.environ.setdefault("STREAMLIT_THEME_PRIMARY_COLOR", "#1598C8")
 import streamlit as st
 import streamlit.components.v1 as components
 from pypdf import PdfReader
