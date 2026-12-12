@@ -6108,8 +6108,8 @@ def home_technical_offer_data(code, description="", model=""):
     """Cerca i dati HOME nel database tecnico pubblicato senza alterare prezzi o immagini dell'offerta."""
     try:
         db=load_home_technical_database()
-    except Exception:
-        return {}
+    except Exception as exc:
+        return {"_diagnostica":f"Database tecnico HOME non disponibile: {exc}"}
     needles=[normalize_product_text(x) for x in (code, model, description) if str(x).strip()]
     def field(rec, names):
         for k,v in rec.items():
@@ -6133,6 +6133,8 @@ def home_technical_offer_data(code, description="", model=""):
     for rec in (product,model_rec):
         for k,v in rec.items():
             if str(v).strip(): technical[str(k)]=v
+    if not technical:
+        technical["_diagnostica"]=f"Nessuna corrispondenza HOME per codice={code} | modello={model} | descrizione={description}"
     return technical
 
 def enrich_offer_item_home(item):
@@ -6144,7 +6146,14 @@ def enrich_offer_item_home(item):
         parts=[]
         for k,v in tech.items():
             if any(p in normalize_product_text(k) for p in preferred) and str(v).strip(): parts.append(f"{k}: {v}")
-        if parts: item["technical_details"]=" | ".join(parts[:8])
+        if parts:
+            item["technical_details"]=" | ".join(parts[:8])
+        elif tech.get("_diagnostica"):
+            item["technical_details"]=str(tech["_diagnostica"])
+        else:
+            # Mostra temporaneamente i primi campi trovati per capire la struttura reale del DB HOME.
+            sample=[f"{k}: {v}" for k,v in tech.items() if str(v).strip()][:10]
+            if sample: item["technical_details"]=" | ".join(sample)
     return item
 
 def load_home_technical_database():
