@@ -6083,13 +6083,27 @@ def catalog_management_page(user):
         else: st.caption("Nessun file ancora pubblicato.")
         upload=st.file_uploader(f"Scegli nuovo {label}",type=types,key=f"upload_{key}")
         if st.button(f"Pubblica {label}",key=f"save_{key}",disabled=upload is None):
-            data=upload.getvalue()
-            if key=="price_list_xlsx": parse_offer_price_list(data)
-            if key=="product_content_xlsx": parse_product_content_database(data)
-            save_catalog_asset(key,upload.name,data)
-            parse_offer_price_list.clear()
-            parse_product_content_database.clear()
-            st.success(f"{label} aggiornato correttamente."); st.rerun()
+            try:
+                data=upload.getvalue()
+                if not data:
+                    raise ValueError("Il file selezionato e vuoto.")
+                if key=="price_list_xlsx":
+                    parse_offer_price_list(data)
+                if key=="product_content_xlsx":
+                    parsed=parse_product_content_database(data)
+                    if not parsed:
+                        raise ValueError("Nessun modello/codice leggibile trovato nel database Excel.")
+                save_catalog_asset(key,upload.name,data)
+                parse_offer_price_list.clear()
+                parse_product_content_database.clear()
+                load_catalog_asset.clear()
+                published=load_catalog_asset(key)
+                if not published or published.get("filename") != upload.name:
+                    raise RuntimeError("Il file e stato elaborato ma la pubblicazione non risulta aggiornata nel database.")
+                st.success(f"{label} pubblicato: {published['filename']}")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Pubblicazione non riuscita: {exc}")
 
 def user_catalogs_page(user):
     if user.get("role") not in {"availability_only","admin"}:
