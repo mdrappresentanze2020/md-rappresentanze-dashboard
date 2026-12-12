@@ -5911,6 +5911,41 @@ def normalize_product_text(value):
     value=str(value or "").upper().strip()
     return re.sub(r"[^A-Z0-9]","",value)
 
+def product_family(value):
+    """Restituisce la famiglia commerciale del modello, ignorando taglia/configurazione finale."""
+    text=str(value or "").upper().strip()
+    # Famiglie confermate dalla Guida Clivet e ricorrenti nei listini.
+    families=[
+        "MSAN8-X","MSAN8-Y","MSAN6-XMI","CVT8-X","MV6R-XMI",
+        "Q1DN-3A-XY","Q1DN-3-XY","Q2DN-3-XY","Q4AN-3-XY","Q4DN-3-XY",
+        "CNT2-3-XY","CNT3-3-XY","CNFA-3-XY","CN-3-XY",
+        "GWMNB-3-XY","GWMN-3-XY","DZGF3B-3-XY","DZDF4-3-XY","DZDF5-3-XY",
+        "DDLC-3-XY","HWM-2-XMI","HRV-DXL-3-XY","HRV-DX-3-XY","HRV-3"
+    ]
+    compact=re.sub(r"\s+","",text)
+    for family in sorted(families,key=len,reverse=True):
+        if compact.startswith(re.sub(r"\s+","",family)):
+            return family
+    # fallback generico: elimina solo la taglia finale, senza alterare il modello base.
+    return re.sub(r"\s+(?:D?\d+(?:[.,]\d+)?[A-Z]?)$","",text).strip() or text
+
+def find_family_content(records, model="", code=""):
+    # 1 codice/modello esatto, 2 famiglia commerciale.
+    for value in (code,model):
+        k=normalize_product_text(value)
+        if k and k in records: return records[k]
+    fam=product_family(model)
+    fk=normalize_product_text(fam)
+    if fk and fk in records: return records[fk]
+    # accetta anche una riga dell'archivio riferita a una qualsiasi taglia della stessa famiglia.
+    candidates=[]
+    for rec in records.values():
+        if not isinstance(rec,dict): continue
+        if product_family(rec.get("model",""))==fam:
+            score=bool(rec.get("product_image_bytes"))+bool(rec.get("qr_code_bytes"))
+            candidates.append((score,rec))
+    return max(candidates,key=lambda x:x[0])[1] if candidates else None
+
 @st.cache_data(show_spinner=False, ttl=300)
 def parse_product_content_database(content):
     from openpyxl import load_workbook
@@ -6073,7 +6108,7 @@ def parse_offer_price_list(content):
     for i,row in df.iterrows():
         keys=[normalize_product_text(row.get("CodArt","")),normalize_product_text(row.get("Modello",""))]
         desc_match=next((desc_db[k] for k in keys if k and k in desc_db),None)
-        media_match=next((media_db[k] for k in keys if k and k in media_db),None)
+        media_match=find_family_content(media_db,row.get("Modello",""),row.get("CodArt",""))
         if desc_match:
             df.at[i,"short_description"]=desc_match.get("short_description","")
             df.at[i,"full_description"]=desc_match.get("full_description","")
@@ -6089,7 +6124,7 @@ def catalog_management_page(user):
         st.error("Sezione riservata esclusivamente all'amministratore."); st.stop()
     st.title("Database offerte")
     st.info("Carica qui le nuove versioni. Al salvataggio sostituiscono immediatamente quelle pubblicate.")
-    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_descriptions_xlsx","Database descrizioni sintetiche e complete",["xlsx"]),("product_content_xlsx","Database immagini e QR code",["xlsx"])]:
+    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_descriptions_xlsx","Database descrizioni sintetiche e complete",["xlsx"]),("product_content_xlsx","Database immagini e QR code per famiglia",["xlsx"])]:
         current=load_catalog_asset(key)
         st.subheader(label)
         if current: st.caption(f"Pubblicato: {current['filename']} - aggiornato {current['updated_at']}")
@@ -6258,6 +6293,9 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
                 description_rec=description_records[lookup_key]
             if not media_rec and lookup_key and lookup_key in content_records:
                 media_rec=content_records[lookup_key]
+        # Media condivisi per famiglia: una sola immagine/QR puo' servire tutte le taglie della stessa serie.
+        family_media=find_family_content(content_records,r.get("model","") or PRODUCT_MODEL_MAP.get(str(r.get("code","")).strip(),""),r.get("code",""))
+        if family_media: media_rec=family_media
         # Le descrizioni prevalgono solo sui campi testuali; immagini e QR restano dal relativo database.
         product_rec=dict(media_rec)
         for field in ("model","code","short_description","full_description"):
