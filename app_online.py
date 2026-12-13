@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V141: sola diagnostica bytes immagine/QR nel PDF quando immagine manca; logica prodotto invariata.
 # V140: normalizza immagini famiglia in PNG RGB prima del rendering ReportLab; nessuna altra logica modificata.
 # V139: modifica esclusivamente il caricamento delle immagini dal database famiglie con fallback XLSX diretto.
 # V138: TIPOLOGIA HOME solo dal record tecnico esatto, riepilogo area-aware, media famiglia senza sovrascritture.
@@ -6623,8 +6624,11 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             except Exception:
                 product_image=None
         if product_image is None:
+            _family_name=str(product_rec.get("media_family") or family_rec.get("family") or "")
+            _img_len=len(image_b64) if image_b64 else 0
+            _qr_len=len(qr_b64) if qr_b64 else 0
             product_image=Paragraph('<font color="#888888">Immagine non disponibile</font>',styles['BodyText'])
-            visual_diag=None
+            visual_diag=Paragraph(f'<font size=6 color="#888888">DEBUG IMG | famiglia={_family_name} | image_b64={_img_len} | qr_b64={_qr_len}</font>',styles['BodyText'])
         else:
             visual_diag=None
         visual_rows=[[product_image]]
