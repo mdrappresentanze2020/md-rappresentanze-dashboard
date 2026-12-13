@@ -6148,16 +6148,46 @@ def home_technical_offer_data(code, description="", model=""):
     return {"_diagnostica":f"Abbinamento HOME ambiguo per famiglia={family} | grandezza={size}: {len(matches)} righe"}
 
 
+def home_commercial_description(tech):
+    """Descrizione sintetica ottenuta dai record HOME_PRODOTTI pubblicati."""
+    if not tech or tech.get("_diagnostica"):
+        return ""
+    family=str(tech.get("SET / FAMIGLIA","")).strip()
+    size=str(tech.get("GRANDEZZA","")).strip()
+    if not family:
+        return ""
+    try:
+        db=load_home_technical_database()
+        nf=normalize_product_text(family)
+        candidates=[]
+        for rec in db.get("products",[]):
+            searchable=" ".join(str(v) for v in rec.values() if str(v).strip())
+            ns=normalize_product_text(searchable)
+            if nf and nf in ns:
+                commercial=str(rec.get("DESCRIZIONE COMMERCIALE","")).strip()
+                product=str(rec.get("PRODOTTO","")).strip()
+                typology=str(rec.get("TIPOLOGIA","")).strip()
+                base=commercial or " - ".join(x for x in (product,typology) if x)
+                if base:
+                    score=(100 if normalize_product_text(str(rec.get("SIGLA / SISTEMA","")))==nf else 0)+len(base)
+                    candidates.append((score,base))
+        if candidates:
+            base=sorted(candidates,reverse=True)[0][1]
+            return f"{base} - {family} - grandezza {size}" if size else f"{base} - {family}"
+    except Exception:
+        pass
+    return f"{family} - grandezza {size}" if size else family
+
+
 def enrich_offer_item_home(item):
     tech=home_technical_offer_data(item.get("code",""),item.get("description",""),item.get("model",item.get("Modello","")))
     if tech:
         item["home_technical"]=tech
         # Se HOME ha trovato un record reale, costruisci una descrizione sintetica solo con dati HOME.
         if not tech.get("_diagnostica"):
-            family=str(tech.get("SET / FAMIGLIA","")).strip()
-            size=str(tech.get("GRANDEZZA","")).strip()
-            if family:
-                item["description"] = f"{family} - grandezza {size}" if size else family
+            commercial=home_commercial_description(tech)
+            if commercial:
+                item["description"]=commercial
         # Sintesi leggibile dei dati tecnici.
         preferred=("riscaldamento","raffrescamento","cop","eer","grandezza","set / famiglia","pagina pdf")
         parts=[]
