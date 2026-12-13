@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V132: associa immagini/QR tramite intervalli di celle unite di ARCHIVIO IMMAGINI; mantiene TIPOLOGIA senza fallback.
 # V131: diagnostica e associazione estesa immagini/QR da ARCHIVIO IMMAGINI; TIPOLOGIA senza fallback.
 # V118: integra il database tecnico HOME separato, senza modificare il database descrizioni/immagini/QR.
 # V117: forza il tema chiaro anche per il canvas Glide delle tabelle offerte.
@@ -5959,25 +5960,40 @@ def parse_product_content_database(content):
                 anchor=image.anchor._from
                 row=anchor.row+1
                 col=anchor.col
-                # ARCHIVIO IMMAGINI puo' contenere immagini/QR in colonne diverse da A/B.
-                # Abbina prima l'oggetto alla riga modello piu' vicina; la classificazione viene fatta sotto.
-                candidates=sorted((abs(mrow-row),mkey) for mrow,mkey in models if abs(mrow-row)<=8)
-                if not candidates: continue
-                rec=records.get(candidates[0][1])
-                if not rec: continue
+                # ARCHIVIO IMMAGINI usa spesso celle unite in A/B che coprono piu' righe prodotto.
+                # Un'immagine ancorata all'inizio della cella unita appartiene a TUTTI i modelli C/D
+                # compresi nello stesso intervallo di righe, non semplicemente alla riga piu' vicina.
+                row_min=row; row_max=row
+                for merged in ws.merged_cells.ranges:
+                    if merged.min_col <= col+1 <= merged.max_col and merged.min_row <= row <= merged.max_row:
+                        row_min=merged.min_row; row_max=merged.max_row; break
+                target_keys=[mkey for mrow,mkey in models if row_min <= mrow <= row_max]
+                if not target_keys:
+                    # Fallback solo per oggetti non inseriti in una cella unita: stessa riga o riga adiacente.
+                    candidates=sorted((abs(mrow-row),mkey) for mrow,mkey in models if abs(mrow-row)<=1)
+                    target_keys=[candidates[0][1]] if candidates else []
+                if not target_keys: continue
                 raw=image._data()
-                # Nei vecchi ARCHIVIO IMMAGINI il prodotto e il QR non sono sempre in A/B.
-                # Classifica come QR le immagini piccole/quasi quadrate poste a destra; altrimenti prodotto.
-                try:
-                    from PIL import Image as PILImage
-                    _im=PILImage.open(io.BytesIO(raw)); _w,_h=_im.size
-                    _ratio=(max(_w,_h)/max(1,min(_w,_h)))
-                    field="qr_code_bytes" if (col>=1 and _ratio<=1.35 and max(_w,_h)<=1200) else "product_image_bytes"
-                except Exception:
-                    field="qr_code_bytes" if col>=1 else "product_image_bytes"
-                if not rec.get(field):
-                    rec[field]=base64.b64encode(raw).decode("ascii")
-                rec.setdefault("media_diagnostics",[]).append(f"{ws.title}: riga {row}, colonna {col+1}, {field}")
+                # Nel foglio ARCHIVIO IMMAGINI A contiene l'immagine prodotto e B il QR/scheda.
+                # Per colonne diverse usa la geometria solo come fallback.
+                if col==0:
+                    field="product_image_bytes"
+                elif col==1:
+                    field="qr_code_bytes"
+                else:
+                    try:
+                        from PIL import Image as PILImage
+                        _im=PILImage.open(io.BytesIO(raw)); _w,_h=_im.size
+                        _ratio=max(_w,_h)/max(1,min(_w,_h))
+                        field="qr_code_bytes" if _ratio<=1.35 else "product_image_bytes"
+                    except Exception:
+                        field="product_image_bytes"
+                encoded=base64.b64encode(raw).decode("ascii")
+                for target_key in dict.fromkeys(target_keys):
+                    rec=records.get(target_key)
+                    if not rec: continue
+                    if not rec.get(field): rec[field]=encoded
+                    rec.setdefault("media_diagnostics",[]).append(f"{ws.title}: righe {row_min}-{row_max}, colonna {col+1}, {field}")
             except Exception:
                 continue
 
