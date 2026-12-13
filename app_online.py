@@ -6152,7 +6152,13 @@ def enrich_offer_item_home(item):
     tech=home_technical_offer_data(item.get("code",""),item.get("description",""),item.get("model",item.get("Modello","")))
     if tech:
         item["home_technical"]=tech
-        # Sintesi leggibile, senza sovrascrivere descrizioni/prezzi esistenti.
+        # Se HOME ha trovato un record reale, costruisci una descrizione sintetica solo con dati HOME.
+        if not tech.get("_diagnostica"):
+            family=str(tech.get("SET / FAMIGLIA","")).strip()
+            size=str(tech.get("GRANDEZZA","")).strip()
+            if family:
+                item["description"] = f"{family} - grandezza {size}" if size else family
+        # Sintesi leggibile dei dati tecnici.
         preferred=("riscaldamento","raffrescamento","cop","eer","grandezza","set / famiglia","pagina pdf")
         parts=[]
         for k,v in tech.items():
@@ -6727,7 +6733,7 @@ def admin_offer_page(user):
                         matches=catalog[catalog["_desc"].str.contains(desc,na=False,regex=False)]
                     label=code or desc
                     if len(matches)==1:
-                        row=matches.iloc[0]; st.session_state.offer_cart.append({"code":str(row["CodArt"]),"description":str(row["DesArt1"]),"price":float(row["PrezzoListino"]),"qty":qty}); added+=1
+                        row=matches.iloc[0]; st.session_state.offer_cart.append(enrich_offer_item_home({"code":str(row["CodArt"]),"description":str(row["DesArt1"]),"model":str(row.get("Modello","")),"price":float(row["PrezzoListino"]),"qty":qty})); added+=1
                     elif len(matches)>1: ambiguous.append(label)
                     else: missing.append(label)
                 st.success(f"Importati {added} prodotti.")
