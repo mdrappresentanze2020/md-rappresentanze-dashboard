@@ -6118,28 +6118,21 @@ def home_technical_offer_data(code, description="", model=""):
         fam=str(rec.get("SET / FAMIGLIA","")).strip()
         if fam and fam not in families: families.append(fam)
     family=next((f for f in sorted(families,key=len,reverse=True) if normalize_product_text(f) in norm),"")
-    # La grandezza e il token che segue la famiglia; suffissi commerciali (es. NO HMI) restano esclusi.
+    # Estrai la grandezza direttamente dalla sigla originale, preservando il separatore decimale.
     size=""
     if family:
-        fam_tokens=normalize_product_text(family).split()
-        tokens=norm.split()
-        for i in range(0,max(0,len(tokens)-len(fam_tokens)+1)):
-            if tokens[i:i+len(fam_tokens)]==fam_tokens and i+len(fam_tokens)<len(tokens):
-                rest=tokens[i+len(fam_tokens):]
-                candidate=rest[0]
-                # La normalizzazione separa il punto: 3.1 diventa [3, 1]. Ricomponi la grandezza.
-                if candidate.isdigit() and len(rest)>1 and rest[1].isdigit():
-                    size=candidate+"."+rest[1]
-                elif any(ch.isdigit() for ch in candidate):
-                    size=candidate
-                if size: break
-    # Fallback prudente: cerca una grandezza nota del DB presente come token completo.
+        import re
+        fam_match=re.search(re.escape(str(family)), raw, flags=re.IGNORECASE)
+        if fam_match:
+            tail=raw[fam_match.end():].strip()
+            m=re.search(r"(?<!\d)(\d+(?:[.,]\d+)?)(?!\d)", tail)
+            if m:
+                size=m.group(1).replace(",", ".")
     if not size:
-        known=[]
-        for rec in db.get("models",[]):
-            g=str(rec.get("GRANDEZZA","")).strip()
-            if g and g not in known: known.append(g)
-        size=next((g for g in sorted(known,key=len,reverse=True) if normalize_product_text(g) in norm.split()),"")
+        import re
+        m=re.search(r"(?<!\d)(\d+[.,]\d+)(?!\d)", raw)
+        if m:
+            size=m.group(1).replace(",", ".")
     matches=[]
     for rec in db.get("models",[]):
         fam_ok=family and normalize_product_text(rec.get("SET / FAMIGLIA",""))==normalize_product_text(family)
