@@ -16,7 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
-# V130: TIPOLOGIA unica in riepilogo/scheda prodotto e DATI TECNICI HOME nel PDF.
+# V131: diagnostica e associazione estesa immagini/QR da ARCHIVIO IMMAGINI; TIPOLOGIA senza fallback.
 # V118: integra il database tecnico HOME separato, senza modificare il database descrizioni/immagini/QR.
 # V117: forza il tema chiaro anche per il canvas Glide delle tabelle offerte.
 os.environ.setdefault("STREAMLIT_THEME_BASE", "light")
@@ -5959,14 +5959,25 @@ def parse_product_content_database(content):
                 anchor=image.anchor._from
                 row=anchor.row+1
                 col=anchor.col
-                if col not in (0,1): continue
+                # ARCHIVIO IMMAGINI puo' contenere immagini/QR in colonne diverse da A/B.
+                # Abbina prima l'oggetto alla riga modello piu' vicina; la classificazione viene fatta sotto.
                 candidates=sorted((abs(mrow-row),mkey) for mrow,mkey in models if abs(mrow-row)<=8)
                 if not candidates: continue
                 rec=records.get(candidates[0][1])
                 if not rec: continue
                 raw=image._data()
-                field="product_image_bytes" if col==0 else "qr_code_bytes"
-                rec[field]=base64.b64encode(raw).decode("ascii")
+                # Nei vecchi ARCHIVIO IMMAGINI il prodotto e il QR non sono sempre in A/B.
+                # Classifica come QR le immagini piccole/quasi quadrate poste a destra; altrimenti prodotto.
+                try:
+                    from PIL import Image as PILImage
+                    _im=PILImage.open(io.BytesIO(raw)); _w,_h=_im.size
+                    _ratio=(max(_w,_h)/max(1,min(_w,_h)))
+                    field="qr_code_bytes" if (col>=1 and _ratio<=1.35 and max(_w,_h)<=1200) else "product_image_bytes"
+                except Exception:
+                    field="qr_code_bytes" if col>=1 else "product_image_bytes"
+                if not rec.get(field):
+                    rec[field]=base64.b64encode(raw).decode("ascii")
+                rec.setdefault("media_diagnostics",[]).append(f"{ws.title}: riga {row}, colonna {col+1}, {field}")
             except Exception:
                 continue
 
@@ -6004,7 +6015,6 @@ def parse_product_content_database(content):
                     row=int(row_el.text or 0)+1
                     col_el=fr.find("xdr:col",ns)
                     col=int(col_el.text or 0) if col_el is not None else -1
-                    if col not in (0,1): continue
                     rid=blip.attrib.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")
                     media=drel.get(rid,"")
                     if not media: continue
@@ -6014,9 +6024,17 @@ def parse_product_content_database(content):
                     if candidates:
                         key=candidates[0][1]
                         if key in records:
-                            field="product_image_bytes" if col==0 else "qr_code_bytes"
+                            raw_media=z.read(media_path)
+                            try:
+                                from PIL import Image as PILImage
+                                _im=PILImage.open(io.BytesIO(raw_media)); _w,_h=_im.size
+                                _ratio=(max(_w,_h)/max(1,min(_w,_h)))
+                                field="qr_code_bytes" if (col>=1 and _ratio<=1.35 and max(_w,_h)<=1200) else "product_image_bytes"
+                            except Exception:
+                                field="qr_code_bytes" if col>=1 else "product_image_bytes"
                             if not records[key].get(field):
-                                records[key][field]=base64.b64encode(z.read(media_path)).decode("ascii")
+                                records[key][field]=base64.b64encode(raw_media).decode("ascii")
+                            records[key].setdefault("media_diagnostics",[]).append(f"{title}: riga {row}, colonna {col+1}, {field}")
     except Exception:
         pass
     return records
@@ -6197,11 +6215,9 @@ def enrich_offer_item_home(item):
                 for rec in db.get("products", []):
                     searchable=" ".join(str(v) for v in rec.values() if str(v).strip())
                     if nf and nf in normalize_product_text(searchable):
-                        subtitle=str(rec.get("TIPOLOGIA", "") or rec.get("SOTTOTITOLO", "") or rec.get("PRODOTTO", "")).strip()
+                        subtitle=str(rec.get("TIPOLOGIA", "") or "").strip()
                         if subtitle:
                             item["home_pdf_subtitle"]=subtitle
-                            item["typology"]=subtitle
-                            item["short_description"]=subtitle
                             break
             except Exception:
                 pass
@@ -6370,17 +6386,12 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     story.append(PageBreak())
     # OFFER PAGE
     top2=Table([[clivet_logo,mbt_logo]],colWidths=[92*mm,92*mm]); top2.setStyle(TableStyle([('ALIGN',(0,0),(0,0),'LEFT'),('ALIGN',(1,0),(1,0),'RIGHT'),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(top2); story.append(Spacer(1,8*mm))
-    # Allinea i dati HOME prima di creare sia il riepilogo sia le schede prodotto.
-    for offer_row in rows:
-        if not offer_row.get('home_technical') or not offer_row.get('home_pdf_subtitle'):
-            enrich_offer_item_home(offer_row)
     avail=offer_availability_map(); factor=(1-float(discount1)/100)*(1-float(discount2)/100); goods=0
     data=[['N.','Q.TÀ','CODICE','MODELLO',Paragraph('<b>DESCRIZIONE SINTETICA</b>',styles['Normal']),Paragraph('<b>PRIMA DATA<br/>UTILE</b>',styles['Normal']),Paragraph('<b>NETTO<br/>UNITARIO</b>',styles['Normal']),Paragraph('<b>NETTO<br/>TOTALE</b>',styles['Normal'])]]
     for i,r in enumerate(rows,1):
         line_discount=float(r.get('line_discount',(1-factor)*100.0)); net=float(r['price'])*(1-line_discount/100.0)*(1+float(markup)/100.0); total=net*int(r['qty']); goods+=total; av=avail.get(str(r['code']).strip().upper(),'-')
         model=str(r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or r.get('description') or '')
-        # DESCRIZIONE SINTETICA: usa sempre la colonna TIPOLOGIA del database HOME.
-        short_desc=str(r.get('typology') or r.get('home_pdf_subtitle') or r.get('short_description') or r.get('description') or '')
+        short_desc=str(r.get('short_description') or r.get('description') or '')
         data.append([f'{i:02d}',str(r['qty']),str(r['code']),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText']),Paragraph(str(av),styles['BodyText']),euro(net),Paragraph(f'<b>{euro(total)}</b>',styles['Normal'])])
     transport_value=goods*float(transport)/100; grand=goods+transport_value+float(mif)
     if transport_value: data.append(['','','','','',Paragraph('<font color="#0084bb"><b>COSTO TOTALE DEL TRASPORTO</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(transport_value)}</b>',styles['Normal'])])
@@ -6405,10 +6416,8 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
                 product_rec=content_records[lookup_key]; break
         story.append(PageBreak())
         model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or '')
-        # Stessa TIPOLOGIA usata nel riepilogo, senza fonti differenti tra le due sezioni.
-        short_desc=str(r.get('typology') or r.get('home_pdf_subtitle') or product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
+        short_desc=str(r.get('home_pdf_subtitle') or product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
         full_desc=str(product_rec.get('full_description') or r.get('full_description') or r.get('description_complete') or r.get('description') or '')
-        technical_details=str(r.get('technical_details') or product_rec.get('technical_details') or '').strip()
         story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
         story.append(Spacer(1,3*mm))
         # Usa esclusivamente il QR verificato presente nel database Excel.
@@ -6439,18 +6448,21 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
                 product_image=Image(image_path,width=iw*scale,height=ih*scale)
             except Exception:
                 product_image=None
-        if product_image is None: product_image=Paragraph('<font color="#888888">Immagine non disponibile</font>',styles['BodyText'])
+        if product_image is None:
+            diag='; '.join(product_rec.get('media_diagnostics',[]) or [])
+            product_image=Paragraph('<font color="#888888">Immagine non disponibile</font>',styles['BodyText'])
+            if diag:
+                visual_diag=Paragraph(f'<font size=6 color="#888888">Diagnostica media: {diag}</font>',styles['BodyText'])
+            else:
+                visual_diag=Paragraph('<font size=6 color="#888888">Diagnostica media: nessun oggetto associato al record</font>',styles['BodyText'])
+        else:
+            visual_diag=None
         visual_rows=[[product_image]]
+        if visual_diag is not None: visual_rows.extend([[Spacer(1,1*mm)],[visual_diag]])
         if qr_drawing is not None:
             visual_rows.extend([[Spacer(1,2*mm)],[qr_drawing],[Paragraph('<font size=7 color="#666666">QR scheda tecnica</font>',styles['BodyText'])]])
         left=Table(visual_rows,colWidths=[55*mm]); left.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'CENTER'),('VALIGN',(0,0),(-1,-1),'MIDDLE')]))
-        right=[Paragraph(f'<b>{model}</b>',styles['Heading2'])]
-        if short_desc:
-            right.extend([Spacer(1,1.5*mm),Paragraph(f'<b>TIPOLOGIA</b><br/>{short_desc}',ParagraphStyle('typology',parent=styles['BodyText'],fontSize=9,leading=12,textColor=blue))])
-        if full_desc:
-            right.extend([Spacer(1,2*mm),Paragraph(full_desc.replace('\n','<br/>'),ParagraphStyle('full',parent=styles['BodyText'],fontSize=8.5,leading=11))])
-        if technical_details:
-            right.extend([Spacer(1,3*mm),Paragraph('<b>DATI TECNICI</b>',ParagraphStyle('tech_title',parent=styles['BodyText'],fontSize=9,leading=11,textColor=blue)),Spacer(1,1*mm),Paragraph(technical_details.replace(' | ','<br/>').replace('\n','<br/>'),ParagraphStyle('tech_data',parent=styles['BodyText'],fontSize=8,leading=10))])
+        right=[Paragraph(f'<b>{model}</b>',styles['Heading2']),Spacer(1,2*mm),Paragraph(full_desc.replace('\n','<br/>'),ParagraphStyle('full',parent=styles['BodyText'],fontSize=8.5,leading=11))]
         body=Table([[left,right]],colWidths=[58*mm,125*mm]); body.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2)])); story.append(body)
         story.append(Spacer(1,5*mm))
         footer=Table([['Q.TÀ','CODICE','MODELLO','DESCRIZIONE SINTETICA'],[str(r.get('qty',1)),str(r.get('code','')),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText'])]],colWidths=[15*mm,30*mm,43*mm,95*mm])
