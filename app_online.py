@@ -6142,10 +6142,7 @@ def home_technical_offer_data(code, description="", model=""):
     if len(matches)==1:
         return dict(matches[0])
     if not family or not size:
-        return {"_diagnostica":(
-            f"DEBUG HOME | code={code!r} | model={model!r} | description={description!r} | "
-            f"raw={raw!r} | family={family!r} | size={size!r}"
-        )}
+        return {"_diagnostica":f"Dati tecnici HOME non disponibili per {model or code}"}
     if not matches:
         return {"_diagnostica":f"Nessuna resa HOME per famiglia={family} | grandezza={size}"}
     return {"_diagnostica":f"Abbinamento HOME ambiguo per famiglia={family} | grandezza={size}: {len(matches)} righe"}
