@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V135: rimuove upload del vecchio database immagini/QR; resta il nuovo database FAMIGLIE_PRODOTTO.
 # V134: corregge lettura immagini dalla colonna E del DB famiglie e rende TIPOLOGIA HOME senza fallback.
 # V133: nuovo database FAMIGLIE_PRODOTTO per associare direttamente immagine e QR alla famiglia.
 # V132: associa immagini/QR tramite intervalli di celle unite di ARCHIVIO IMMAGINI; mantiene TIPOLOGIA senza fallback.
@@ -6314,7 +6315,7 @@ def catalog_management_page(user):
         st.error("Sezione riservata esclusivamente all'amministratore."); st.stop()
     st.title("Database offerte")
     st.info("Carica qui le nuove versioni. Al salvataggio sostituiscono immediatamente quelle pubblicate.")
-    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_content_xlsx","Database immagini e QR code (A-D)",["xlsx"]),("family_media_xlsx","Database famiglie prodotto - immagini e QR",["xlsx"]),("home_technical_xlsx","Database tecnico HOME - prodotti e rese",["xlsx"])]: 
+    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("family_media_xlsx","Database famiglie prodotto - immagini e QR",["xlsx"]),("home_technical_xlsx","Database tecnico HOME - prodotti e rese",["xlsx"])]: 
         current=load_catalog_asset(key)
         st.subheader(label)
         if current: st.caption(f"Pubblicato: {current['filename']} - aggiornato {current['updated_at']}")
@@ -6328,10 +6329,6 @@ def catalog_management_page(user):
                     raise ValueError("Il file selezionato e vuoto.")
                 if key=="price_list_xlsx":
                     parse_offer_price_list(data)
-                if key=="product_content_xlsx":
-                    parsed=parse_product_content_database(data)
-                    if not parsed:
-                        raise ValueError("Nessun modello/codice leggibile trovato nel database Excel.")
                 if key=="family_media_xlsx":
                     parsed_family=parse_family_media_database(data)
                     if not parsed_family:
