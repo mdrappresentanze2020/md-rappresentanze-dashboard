@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V137: separa HOME/SPLIT da VRF; VRF mantiene database descrizioni, famiglie gestisce solo media.
 # V136: PDF usa solo database famiglie per media; ripristina dati tecnici HOME e TIPOLOGIA senza fallback.
 # V135: rimuove upload del vecchio database immagini/QR; resta il nuovo database FAMIGLIE_PRODOTTO.
 # V134: corregge lettura immagini dalla colonna E del DB famiglie e rende TIPOLOGIA HOME senza fallback.
@@ -6316,7 +6317,7 @@ def catalog_management_page(user):
         st.error("Sezione riservata esclusivamente all'amministratore."); st.stop()
     st.title("Database offerte")
     st.info("Carica qui le nuove versioni. Al salvataggio sostituiscono immediatamente quelle pubblicate.")
-    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("family_media_xlsx","Database famiglie prodotto - immagini e QR",["xlsx"]),("home_technical_xlsx","Database tecnico HOME - prodotti e rese",["xlsx"])]: 
+    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_content_xlsx","Database descrizioni VRF",["xlsx"]),("family_media_xlsx","Database famiglie prodotto - immagini e QR",["xlsx"]),("home_technical_xlsx","Database tecnico HOME - prodotti e rese",["xlsx"])]: 
         current=load_catalog_asset(key)
         st.subheader(label)
         if current: st.caption(f"Pubblicato: {current['filename']} - aggiornato {current['updated_at']}")
@@ -6330,6 +6331,9 @@ def catalog_management_page(user):
                     raise ValueError("Il file selezionato e vuoto.")
                 if key=="price_list_xlsx":
                     parse_offer_price_list(data)
+                if key=="product_content_xlsx":
+                    parsed=parse_product_content_database(data)
+                    if not parsed: raise ValueError("Nessuna descrizione VRF leggibile trovata nel database Excel.")
                 if key=="family_media_xlsx":
                     parsed_family=parse_family_media_database(data)
                     if not parsed_family:
@@ -6415,6 +6419,15 @@ def offer_visible_model(item):
     m = _re.search(r"\b([A-Z]{2,}[A-Z0-9-]*\s*[0-9]+[A-Z]?)\b", desc.upper())
     return m.group(1).strip() if m else model
 
+def offer_product_area(item, family_rec=None):
+    # Il nuovo DB famiglie e' la fonte primaria per classificare HOME / SPLIT / VRF.
+    if family_rec and str(family_rec.get("area","")).strip():
+        return str(family_rec.get("area","")).strip().upper()
+    text=normalize_product_text(f"{item.get('model','')} {item.get('description','')}")
+    if any(x in text for x in ("WISAN","MISAN","HYDROSPLIT","SPHERA","ELFOFRESH")): return "HOME"
+    if any(x in text for x in ("MSAN","MVS","VRF","Q1DN","Q2DN","Q4DN","CNT","GWMN","MV6")): return "VRF"
+    return "SPLIT"
+
 def build_offer_pdf(customer_name, customer_address, reference, notes, rows, discount1, discount2, transport, mif, discount3=0.0, discount4=0.0, discount5=0.0, markup=0.0):
     try:
         from reportlab.lib import colors
@@ -6453,9 +6466,6 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     story.append(PageBreak())
     # OFFER PAGE
     top2=Table([[clivet_logo,mbt_logo]],colWidths=[92*mm,92*mm]); top2.setStyle(TableStyle([('ALIGN',(0,0),(0,0),'LEFT'),('ALIGN',(1,0),(1,0),'RIGHT'),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(top2); story.append(Spacer(1,8*mm))
-    # V136: aggiorna sempre ogni riga dal database tecnico HOME prima del riepilogo e delle schede.
-    for offer_row in rows:
-        enrich_offer_item_home(offer_row)
     avail=offer_availability_map(); factor=(1-float(discount1)/100)*(1-float(discount2)/100); goods=0
     data=[['N.','Q.TÀ','CODICE','MODELLO',Paragraph('<b>DESCRIZIONE SINTETICA</b>',styles['Normal']),Paragraph('<b>PRIMA DATA<br/>UTILE</b>',styles['Normal']),Paragraph('<b>NETTO<br/>UNITARIO</b>',styles['Normal']),Paragraph('<b>NETTO<br/>TOTALE</b>',styles['Normal'])]]
     for i,r in enumerate(rows,1):
@@ -6471,8 +6481,14 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     story.append(Spacer(1,5*mm)); story.append(Paragraph('* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.',ParagraphStyle('note',parent=styles['BodyText'],fontSize=8)))
     if notes: story += [Spacer(1,4*mm),Paragraph('<b>Note</b><br/>'+notes,styles['BodyText'])]
     # SCHEDE PRODOTTO NUMERATE. Recupera sempre i dati dal database pubblicato.
-    # V136: il vecchio database immagini/QR non viene piu usato nella generazione PDF.
+    # Il vecchio database descrizioni resta disponibile SOLO per VRF.
     content_records={}
+    try:
+        legacy_asset=load_catalog_asset("product_content_xlsx")
+        if legacy_asset:
+            content_records=parse_product_content_database(bytes(legacy_asset["content"]))
+    except Exception:
+        content_records={}
     family_records={}
     try:
         family_asset=load_catalog_asset("family_media_xlsx")
@@ -6484,6 +6500,22 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         lookup_keys=[normalize_product_text(r.get("model","")),normalize_product_text(PRODUCT_MODEL_MAP.get(str(r.get("code","")).strip(),"")),normalize_product_text(r.get("description","")),normalize_product_text(r.get("code",""))]
         product_rec={}
         family_rec=find_family_media(family_records, r.get("model","") or PRODUCT_MODEL_MAP.get(str(r.get("code","")).strip(),""), r.get("description","")) if family_records else {}
+        product_area=offer_product_area(r,family_rec)
+        if product_area=="VRF":
+            for lookup_key in lookup_keys:
+                if lookup_key and lookup_key in content_records:
+                    product_rec=dict(content_records[lookup_key]); break
+        if product_area in ("HOME","SPLIT"):
+            # HOME e SPLIT seguono la stessa logica: niente descrizione VRF e arricchimento tecnico dedicato.
+            # Al momento il database tecnico strutturato disponibile e' HOME; SPLIT mantiene i campi gia' presenti sulla riga.
+            if product_area=="HOME": enrich_offer_item_home(r)
+            else:
+                r.pop("home_technical",None)
+                if str(r.get("technical_details","")).startswith("Dati tecnici HOME"): r.pop("technical_details",None)
+        else:
+            # VRF non deve mai ricevere diagnostica o dati HOME.
+            r.pop("home_technical",None); r.pop("home_pdf_subtitle",None); r.pop("typology",None)
+            if str(r.get("technical_details","")).startswith("Dati tecnici HOME"): r.pop("technical_details",None)
         if family_rec:
             # Il nuovo DB famiglia ha priorita' esclusivamente per immagine e QR.
             product_rec=dict(product_rec)
@@ -6492,8 +6524,12 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             product_rec["media_family"]=family_rec.get("family","")
         story.append(PageBreak())
         model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or '')
-        short_desc=str((r.get('typology') or r.get('home_pdf_subtitle') or '') if r.get('home_technical') and not r.get('home_technical',{}).get('_diagnostica') else (r.get('short_description') or r.get('description') or ''))
-        full_desc=str(r.get('full_description') or r.get('description_complete') or r.get('description') or '')
+        if product_area in ('HOME','SPLIT'):
+            short_desc=str(r.get('typology') or r.get('home_pdf_subtitle') or r.get('short_description') or '')
+            full_desc=str(r.get('full_description') or r.get('description_complete') or r.get('description') or '')
+        else:
+            short_desc=str(product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
+            full_desc=str(product_rec.get('full_description') or r.get('full_description') or r.get('description_complete') or r.get('description') or '')
         technical_details=str(r.get('technical_details') or '').strip()
         story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
         story.append(Spacer(1,3*mm))
