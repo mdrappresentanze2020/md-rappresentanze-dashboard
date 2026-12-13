@@ -6188,6 +6188,20 @@ def enrich_offer_item_home(item):
             commercial=home_commercial_description(tech)
             if commercial:
                 item["description"]=commercial
+            # Solo HOME: sottotitolo breve per la scheda PDF.
+            # La descrizione completa resta separata e il listino VRF non viene modificato.
+            try:
+                db=load_home_technical_database()
+                nf=normalize_product_text(str(tech.get("SET / FAMIGLIA", "")))
+                for rec in db.get("products", []):
+                    searchable=" ".join(str(v) for v in rec.values() if str(v).strip())
+                    if nf and nf in normalize_product_text(searchable):
+                        subtitle=str(rec.get("TIPOLOGIA", "") or rec.get("SOTTOTITOLO", "") or rec.get("PRODOTTO", "")).strip()
+                        if subtitle:
+                            item["home_pdf_subtitle"]=subtitle
+                            break
+            except Exception:
+                pass
         # Sintesi leggibile dei dati tecnici.
         preferred=("riscaldamento","raffrescamento","cop","eer","grandezza","set / famiglia","pagina pdf")
         parts=[]
@@ -6383,7 +6397,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
                 product_rec=content_records[lookup_key]; break
         story.append(PageBreak())
         model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or '')
-        short_desc=str(product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
+        short_desc=str(r.get('home_pdf_subtitle') or product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
         full_desc=str(product_rec.get('full_description') or r.get('full_description') or r.get('description_complete') or r.get('description') or '')
         story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
         story.append(Spacer(1,3*mm))
