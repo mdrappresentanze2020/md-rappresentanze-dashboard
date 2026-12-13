@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V140: normalizza immagini famiglia in PNG RGB prima del rendering ReportLab; nessuna altra logica modificata.
 # V139: modifica esclusivamente il caricamento delle immagini dal database famiglie con fallback XLSX diretto.
 # V138: TIPOLOGIA HOME solo dal record tecnico esatto, riepilogo area-aware, media famiglia senza sovrascritture.
 # V137: separa HOME/SPLIT da VRF; VRF mantiene database descrizioni, famiglie gestisce solo media.
@@ -6600,10 +6601,17 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         if image_b64:
             try:
                 image_raw=base64.b64decode(image_b64)
-                image_reader=ImageReader(io.BytesIO(image_raw)); iw,ih=image_reader.getSize()
+                # Normalizza sempre l'immagine incorporata in PNG RGB prima di passarla a ReportLab.
+                # Evita problemi con JPEG/PNG indicizzati, alpha o stream XLSX non riutilizzabili.
+                from PIL import Image as PILImage
+                _pil=PILImage.open(io.BytesIO(image_raw)).convert("RGBA")
+                _bg=PILImage.new("RGBA",_pil.size,(255,255,255,255)); _bg.alpha_composite(_pil)
+                _rgb=_bg.convert("RGB")
+                _png=io.BytesIO(); _rgb.save(_png,format="PNG"); _png_bytes=_png.getvalue()
+                image_reader=ImageReader(io.BytesIO(_png_bytes)); iw,ih=image_reader.getSize()
                 max_w,max_h=50*mm,58*mm
                 scale=min(max_w/iw,max_h/ih)
-                product_image=Image(io.BytesIO(image_raw),width=iw*scale,height=ih*scale)
+                product_image=Image(io.BytesIO(_png_bytes),width=iw*scale,height=ih*scale)
             except Exception:
                 product_image=None
         image_path=str(r.get('image_path') or '')
