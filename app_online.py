@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V146: usa esplicitamente RLImage di ReportLab nel PDF per evitare collisioni con PIL Image.
 # V145b: corregge pagina bianca della v145, importa ImageReader in modo sicuro e mantiene il portale completo.
 # V144: diagnostica media sempre visibile e indipendente dal ramo immagine; nessuna logica commerciale modificata.
 # V143: diagnostica esclusivamente l eccezione reale del rendering immagine; nessuna logica prodotto modificata.
@@ -5544,7 +5545,7 @@ def build_agreement_order_pdf(customer_name, customer_code, agreement_name, rows
         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
         from reportlab.lib.units import mm
         from reportlab.lib.utils import ImageReader
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, PageBreak
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage, PageBreak
     except ModuleNotFoundError:
         return None
     buf=io.BytesIO(); styles=getSampleStyleSheet(); blue=colors.HexColor('#0084bb'); pale=colors.HexColor('#cceaf6')
@@ -6497,16 +6498,16 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     story=[]
     # COVER
     logo=app_asset('logo_md.png')
-    brand=Image(logo,width=58*mm,height=22*mm,kind='proportional') if os.path.exists(logo) else Paragraph('<b>MD Rappresentanze</b>',styles['Heading2'])
+    brand=RLImage(logo,width=58*mm,height=22*mm,kind='proportional') if os.path.exists(logo) else Paragraph('<b>MD Rappresentanze</b>',styles['Heading2'])
     clivet_path=app_asset('logo_clivet_bianco.png'); mbt_path=app_asset('logo_mbt_climate.png')
-    clivet_logo=Image(clivet_path,width=48*mm,height=12*mm,kind='proportional') if os.path.exists(clivet_path) else Paragraph('<b>CLIVET</b>',styles['Heading2'])
-    mbt_logo=Image(mbt_path,width=48*mm,height=10*mm,kind='proportional') if os.path.exists(mbt_path) else Paragraph('<b>MBT Climate</b>',styles['Heading2'])
+    clivet_logo=RLImage(clivet_path,width=48*mm,height=12*mm,kind='proportional') if os.path.exists(clivet_path) else Paragraph('<b>CLIVET</b>',styles['Heading2'])
+    mbt_logo=RLImage(mbt_path,width=48*mm,height=10*mm,kind='proportional') if os.path.exists(mbt_path) else Paragraph('<b>MBT Climate</b>',styles['Heading2'])
     top=Table([[clivet_logo,mbt_logo]],colWidths=[92*mm,92*mm])
     top.setStyle(TableStyle([('ALIGN',(0,0),(0,0),'LEFT'),('ALIGN',(1,0),(1,0),'RIGHT'),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(top)
     story.append(Spacer(1,5*mm))
     hero_candidates=[app_asset(OFFER_HERO_FILE),app_asset('a_wide_cinematic_architectural_exterior_b61f5126b5.png')]
     hero_path=next((p for p in hero_candidates if os.path.exists(p)),None)
-    hero=Image(hero_path,width=186*mm,height=82*mm) if hero_path else Spacer(1,82*mm)
+    hero=RLImage(hero_path,width=186*mm,height=82*mm) if hero_path else Spacer(1,82*mm)
     story.append(hero); story.append(Spacer(1,7*mm)); brand_row=Table([[brand]],colWidths=[184*mm]); brand_row.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'LEFT'),('LEFTPADDING',(0,0),(-1,-1),4),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(brand_row); story.append(Spacer(1,8*mm))
     agency='MD RAPPRESENTANZE SAS DI MAURIZIO D’ALESSANDRO<br/>Via Augusto Mammucari, 25 - 00155 ROMA<br/>Tel. 3348279671'
     safe_customer=str(customer_name or 'Cliente non indicato').replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
@@ -6605,7 +6606,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         if qr_b64:
             try:
                 qr_raw=base64.b64decode(qr_b64)
-                qr_drawing=Image(io.BytesIO(qr_raw),width=28*mm,height=28*mm)
+                qr_drawing=RLImage(io.BytesIO(qr_raw),width=28*mm,height=28*mm)
             except Exception:
                 qr_drawing=None
         product_image=None
@@ -6627,7 +6628,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
                 draw_w=max_w; draw_h=draw_w/aspect
                 if draw_h>max_h:
                     draw_h=max_h; draw_w=draw_h*aspect
-                product_image=Image(io.BytesIO(_png_bytes),width=draw_w,height=draw_h)
+                product_image=RLImage(io.BytesIO(_png_bytes),width=draw_w,height=draw_h)
             except Exception as _img_exc:
                 product_image=None
                 r['_image_render_error']=f"{type(_img_exc).__name__}: {_img_exc}"[:180]
@@ -6636,7 +6637,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             try:
                 image_reader=ImageReader(image_path); iw,ih=image_reader.getSize()
                 scale=min((50*mm)/iw,(58*mm)/ih)
-                product_image=Image(image_path,width=iw*scale,height=ih*scale)
+                product_image=RLImage(image_path,width=iw*scale,height=ih*scale)
             except Exception:
                 product_image=None
         if product_image is None:
