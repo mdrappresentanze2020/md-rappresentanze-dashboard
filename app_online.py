@@ -16,6 +16,8 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V144: diagnostica media sempre visibile e indipendente dal ramo immagine; nessuna logica commerciale modificata.
+# V143: diagnostica esclusivamente l eccezione reale del rendering immagine; nessuna logica prodotto modificata.
 # V142: corregge esclusivamente il calcolo dimensioni immagine ReportLab e rimuove diagnostica temporanea.
 # V141: sola diagnostica bytes immagine/QR nel PDF quando immagine manca; logica prodotto invariata.
 # V140: normalizza immagini famiglia in PNG RGB prima del rendering ReportLab; nessuna altra logica modificata.
@@ -6618,8 +6620,9 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
                 if draw_h>max_h:
                     draw_h=max_h; draw_w=draw_h*aspect
                 product_image=Image(io.BytesIO(_png_bytes),width=draw_w,height=draw_h)
-            except Exception:
+            except Exception as _img_exc:
                 product_image=None
+                r['_image_render_error']=f"{type(_img_exc).__name__}: {_img_exc}"[:180]
         image_path=str(r.get('image_path') or '')
         if product_image is None and image_path and os.path.exists(image_path):
             try:
@@ -6630,11 +6633,18 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
                 product_image=None
         if product_image is None:
             product_image=Paragraph('<font color="#888888">Immagine non disponibile</font>',styles['BodyText'])
-            visual_diag=None
+            _err=str(r.get('_image_render_error') or 'nessuna eccezione registrata')
+            visual_diag=Paragraph(f'<font size=6 color="#888888">DEBUG RENDER IMG: {_err}</font>',styles['BodyText'])
         else:
             visual_diag=None
         visual_rows=[[product_image]]
         if visual_diag is not None: visual_rows.extend([[Spacer(1,1*mm)],[visual_diag]])
+        # Diagnostica temporanea sempre visibile: distingue famiglia non trovata da errore rendering.
+        _dbg_family=str((family_rec or {}).get("family") or product_rec.get("media_family") or "NESSUNA")
+        _dbg_img=len(str(product_rec.get("product_image_bytes") or r.get("product_image_bytes") or ""))
+        _dbg_qr=len(str(product_rec.get("qr_code_bytes") or r.get("qr_code_bytes") or ""))
+        _dbg_err=str(r.get("_image_render_error") or "nessuno")
+        visual_rows.extend([[Spacer(1,1*mm)],[Paragraph(f'<font size=6 color="#888888">DEBUG MEDIA | famiglia={_dbg_family} | img={_dbg_img} | qr={_dbg_qr} | err={_dbg_err}</font>',styles['BodyText'])]])
         if qr_drawing is not None:
             visual_rows.extend([[Spacer(1,2*mm)],[qr_drawing],[Paragraph('<font size=7 color="#666666">QR scheda tecnica</font>',styles['BodyText'])]])
         left=Table(visual_rows,colWidths=[55*mm]); left.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'CENTER'),('VALIGN',(0,0),(-1,-1),'MIDDLE')]))
