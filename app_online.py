@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V134: corregge lettura immagini dalla colonna E del DB famiglie e rende TIPOLOGIA HOME senza fallback.
 # V133: nuovo database FAMIGLIE_PRODOTTO per associare direttamente immagine e QR alla famiglia.
 # V132: associa immagini/QR tramite intervalli di celle unite di ARCHIVIO IMMAGINI; mantiene TIPOLOGIA senza fallback.
 # V131: diagnostica e associazione estesa immagini/QR da ARCHIVIO IMMAGINI; TIPOLOGIA senza fallback.
@@ -6074,16 +6075,21 @@ def parse_family_media_database(content):
         if not family: continue
         key=normalize_product_text(family)
         rec={"family":family,"commercial_name":str(ws.cell(row,name_col).value or "").strip(),"area":str(ws.cell(row,area_col).value or "").strip(),"product_image_bytes":"","qr_code_bytes":""}
-        records[key]=rec; row_to_key[row]=key
+        # Non sovrascrivere una famiglia gia' registrata: le immagini della riga specifica
+        # verranno poi aggregate sullo stesso record famiglia.
+        if key not in records: records[key]=rec
+        row_to_key[row]=key
     # Nel workbook generato: colonna E = immagine, colonna F = QR.
-    for image in getattr(ws,"_images",[]):
+    # Copia subito i bytes di ogni immagine, senza riutilizzare lo stream openpyxl.
+    for image in list(getattr(ws,"_images",[]) or []):
         try:
             anchor=image.anchor._from; row=anchor.row+1; col=anchor.col+1
             key=row_to_key.get(row)
-            if not key: continue
-            raw=image._data()
-            if col==5: records[key]["product_image_bytes"]=base64.b64encode(raw).decode("ascii")
-            elif col==6: records[key]["qr_code_bytes"]=base64.b64encode(raw).decode("ascii")
+            if not key or col not in (5,6): continue
+            raw=bytes(image._data())
+            encoded=base64.b64encode(raw).decode("ascii")
+            if col==5: records[key]["product_image_bytes"]=encoded
+            if col==6: records[key]["qr_code_bytes"]=encoded
         except Exception:
             continue
     return records
