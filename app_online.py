@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V136: PDF usa solo database famiglie per media; ripristina dati tecnici HOME e TIPOLOGIA senza fallback.
 # V135: rimuove upload del vecchio database immagini/QR; resta il nuovo database FAMIGLIE_PRODOTTO.
 # V134: corregge lettura immagini dalla colonna E del DB famiglie e rende TIPOLOGIA HOME senza fallback.
 # V133: nuovo database FAMIGLIE_PRODOTTO per associare direttamente immagine e QR alla famiglia.
@@ -6452,12 +6453,15 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     story.append(PageBreak())
     # OFFER PAGE
     top2=Table([[clivet_logo,mbt_logo]],colWidths=[92*mm,92*mm]); top2.setStyle(TableStyle([('ALIGN',(0,0),(0,0),'LEFT'),('ALIGN',(1,0),(1,0),'RIGHT'),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(top2); story.append(Spacer(1,8*mm))
+    # V136: aggiorna sempre ogni riga dal database tecnico HOME prima del riepilogo e delle schede.
+    for offer_row in rows:
+        enrich_offer_item_home(offer_row)
     avail=offer_availability_map(); factor=(1-float(discount1)/100)*(1-float(discount2)/100); goods=0
     data=[['N.','Q.TÀ','CODICE','MODELLO',Paragraph('<b>DESCRIZIONE SINTETICA</b>',styles['Normal']),Paragraph('<b>PRIMA DATA<br/>UTILE</b>',styles['Normal']),Paragraph('<b>NETTO<br/>UNITARIO</b>',styles['Normal']),Paragraph('<b>NETTO<br/>TOTALE</b>',styles['Normal'])]]
     for i,r in enumerate(rows,1):
         line_discount=float(r.get('line_discount',(1-factor)*100.0)); net=float(r['price'])*(1-line_discount/100.0)*(1+float(markup)/100.0); total=net*int(r['qty']); goods+=total; av=avail.get(str(r['code']).strip().upper(),'-')
         model=str(r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or r.get('description') or '')
-        short_desc=str(r.get('short_description') or r.get('description') or '')
+        short_desc=str((r.get('typology') or r.get('home_pdf_subtitle') or '') if r.get('home_technical') and not r.get('home_technical',{}).get('_diagnostica') else (r.get('short_description') or r.get('description') or ''))
         data.append([f'{i:02d}',str(r['qty']),str(r['code']),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText']),Paragraph(str(av),styles['BodyText']),euro(net),Paragraph(f'<b>{euro(total)}</b>',styles['Normal'])])
     transport_value=goods*float(transport)/100; grand=goods+transport_value+float(mif)
     if transport_value: data.append(['','','','','',Paragraph('<font color="#0084bb"><b>COSTO TOTALE DEL TRASPORTO</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(transport_value)}</b>',styles['Normal'])])
@@ -6467,13 +6471,8 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     story.append(Spacer(1,5*mm)); story.append(Paragraph('* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.',ParagraphStyle('note',parent=styles['BodyText'],fontSize=8)))
     if notes: story += [Spacer(1,4*mm),Paragraph('<b>Note</b><br/>'+notes,styles['BodyText'])]
     # SCHEDE PRODOTTO NUMERATE. Recupera sempre i dati dal database pubblicato.
+    # V136: il vecchio database immagini/QR non viene piu usato nella generazione PDF.
     content_records={}
-    try:
-        content_asset=load_catalog_asset("product_content_xlsx")
-        if content_asset:
-            content_records=parse_product_content_database(bytes(content_asset["content"]))
-    except Exception:
-        content_records={}
     family_records={}
     try:
         family_asset=load_catalog_asset("family_media_xlsx")
@@ -6484,9 +6483,6 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     for i,r in enumerate(rows,1):
         lookup_keys=[normalize_product_text(r.get("model","")),normalize_product_text(PRODUCT_MODEL_MAP.get(str(r.get("code","")).strip(),"")),normalize_product_text(r.get("description","")),normalize_product_text(r.get("code",""))]
         product_rec={}
-        for lookup_key in lookup_keys:
-            if lookup_key and lookup_key in content_records:
-                product_rec=content_records[lookup_key]; break
         family_rec=find_family_media(family_records, r.get("model","") or PRODUCT_MODEL_MAP.get(str(r.get("code","")).strip(),""), r.get("description","")) if family_records else {}
         if family_rec:
             # Il nuovo DB famiglia ha priorita' esclusivamente per immagine e QR.
@@ -6496,8 +6492,9 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             product_rec["media_family"]=family_rec.get("family","")
         story.append(PageBreak())
         model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or '')
-        short_desc=str(r.get('home_pdf_subtitle') or product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
-        full_desc=str(product_rec.get('full_description') or r.get('full_description') or r.get('description_complete') or r.get('description') or '')
+        short_desc=str((r.get('typology') or r.get('home_pdf_subtitle') or '') if r.get('home_technical') and not r.get('home_technical',{}).get('_diagnostica') else (r.get('short_description') or r.get('description') or ''))
+        full_desc=str(r.get('full_description') or r.get('description_complete') or r.get('description') or '')
+        technical_details=str(r.get('technical_details') or '').strip()
         story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
         story.append(Spacer(1,3*mm))
         # Usa esclusivamente il QR verificato presente nel database Excel.
@@ -6543,7 +6540,13 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         if qr_drawing is not None:
             visual_rows.extend([[Spacer(1,2*mm)],[qr_drawing],[Paragraph('<font size=7 color="#666666">QR scheda tecnica</font>',styles['BodyText'])]])
         left=Table(visual_rows,colWidths=[55*mm]); left.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'CENTER'),('VALIGN',(0,0),(-1,-1),'MIDDLE')]))
-        right=[Paragraph(f'<b>{model}</b>',styles['Heading2']),Spacer(1,2*mm),Paragraph(full_desc.replace('\n','<br/>'),ParagraphStyle('full',parent=styles['BodyText'],fontSize=8.5,leading=11))]
+        right=[Paragraph(f'<b>{model}</b>',styles['Heading2'])]
+        if short_desc:
+            right.extend([Spacer(1,1.5*mm),Paragraph(f'<b>TIPOLOGIA</b><br/>{short_desc}',ParagraphStyle('ptype',parent=styles['BodyText'],fontSize=8.5,leading=11,textColor=blue))])
+        if full_desc:
+            right.extend([Spacer(1,2*mm),Paragraph(full_desc.replace('\n','<br/>'),ParagraphStyle('full',parent=styles['BodyText'],fontSize=8.5,leading=11))])
+        if technical_details:
+            right.extend([Spacer(1,3*mm),Paragraph('<b>DATI TECNICI</b>',ParagraphStyle('techh',parent=styles['BodyText'],fontSize=9,leading=11,textColor=blue)),Spacer(1,1*mm),Paragraph(technical_details.replace(' | ','<br/>').replace('\n','<br/>'),ParagraphStyle('techv',parent=styles['BodyText'],fontSize=8,leading=10))])
         body=Table([[left,right]],colWidths=[58*mm,125*mm]); body.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2)])); story.append(body)
         story.append(Spacer(1,5*mm))
         footer=Table([['Q.TÀ','CODICE','MODELLO','DESCRIZIONE SINTETICA'],[str(r.get('qty',1)),str(r.get('code','')),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText'])]],colWidths=[15*mm,30*mm,43*mm,95*mm])
