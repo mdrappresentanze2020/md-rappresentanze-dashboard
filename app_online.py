@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V133: nuovo database FAMIGLIE_PRODOTTO per associare direttamente immagine e QR alla famiglia.
 # V132: associa immagini/QR tramite intervalli di celle unite di ARCHIVIO IMMAGINI; mantiene TIPOLOGIA senza fallback.
 # V131: diagnostica e associazione estesa immagini/QR da ARCHIVIO IMMAGINI; TIPOLOGIA senza fallback.
 # V118: integra il database tecnico HOME separato, senza modificare il database descrizioni/immagini/QR.
@@ -6055,6 +6056,47 @@ def parse_product_content_database(content):
         pass
     return records
 
+
+@st.cache_data(show_spinner=False, ttl=300)
+def parse_family_media_database(content):
+    """Legge il nuovo database FAMIGLIE_PRODOTTO e associa le immagini incorporate alla famiglia."""
+    from openpyxl import load_workbook
+    wb=load_workbook(io.BytesIO(content),data_only=True,read_only=False)
+    ws=wb["FAMIGLIE_PRODOTTO"] if "FAMIGLIE_PRODOTTO" in wb.sheetnames else wb[wb.sheetnames[0]]
+    headers={normalize_product_text(ws.cell(1,c).value):c for c in range(1,ws.max_column+1) if ws.cell(1,c).value}
+    fam_col=headers.get(normalize_product_text("FAMIGLIA PRODOTTO"),1)
+    name_col=headers.get(normalize_product_text("NOME COMMERCIALE"),2)
+    area_col=headers.get(normalize_product_text("AREA"),3)
+    records={}
+    row_to_key={}
+    for row in range(2,ws.max_row+1):
+        family=str(ws.cell(row,fam_col).value or "").strip()
+        if not family: continue
+        key=normalize_product_text(family)
+        rec={"family":family,"commercial_name":str(ws.cell(row,name_col).value or "").strip(),"area":str(ws.cell(row,area_col).value or "").strip(),"product_image_bytes":"","qr_code_bytes":""}
+        records[key]=rec; row_to_key[row]=key
+    # Nel workbook generato: colonna E = immagine, colonna F = QR.
+    for image in getattr(ws,"_images",[]):
+        try:
+            anchor=image.anchor._from; row=anchor.row+1; col=anchor.col+1
+            key=row_to_key.get(row)
+            if not key: continue
+            raw=image._data()
+            if col==5: records[key]["product_image_bytes"]=base64.b64encode(raw).decode("ascii")
+            elif col==6: records[key]["qr_code_bytes"]=base64.b64encode(raw).decode("ascii")
+        except Exception:
+            continue
+    return records
+
+def find_family_media(records, model, description=""):
+    """Trova la famiglia con match piu' specifico sul modello/descrizione offerta."""
+    hay=normalize_product_text(f"{model} {description}")
+    matches=[]
+    for key,rec in records.items():
+        if key and key in hay:
+            matches.append((len(key),rec))
+    return sorted(matches,key=lambda x:x[0],reverse=True)[0][1] if matches else {}
+
 @st.cache_data(show_spinner=False, ttl=300)
 def parse_offer_price_list(content):
     df=pd.read_excel(io.BytesIO(content),engine="openpyxl")
@@ -6266,7 +6308,7 @@ def catalog_management_page(user):
         st.error("Sezione riservata esclusivamente all'amministratore."); st.stop()
     st.title("Database offerte")
     st.info("Carica qui le nuove versioni. Al salvataggio sostituiscono immediatamente quelle pubblicate.")
-    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_content_xlsx","Database immagini e QR code (A-D)",["xlsx"]),("home_technical_xlsx","Database tecnico HOME - prodotti e rese",["xlsx"])]: 
+    for key,label,types in [("home_pdf","Listino HOME PDF",["pdf"]),("split_pdf","Listino SPLIT PDF",["pdf"]),("price_list_xlsx","Archivio prodotti e prezzi Excel",["xlsx"]),("product_content_xlsx","Database immagini e QR code (A-D)",["xlsx"]),("family_media_xlsx","Database famiglie prodotto - immagini e QR",["xlsx"]),("home_technical_xlsx","Database tecnico HOME - prodotti e rese",["xlsx"])]: 
         current=load_catalog_asset(key)
         st.subheader(label)
         if current: st.caption(f"Pubblicato: {current['filename']} - aggiornato {current['updated_at']}")
@@ -6284,6 +6326,10 @@ def catalog_management_page(user):
                     parsed=parse_product_content_database(data)
                     if not parsed:
                         raise ValueError("Nessun modello/codice leggibile trovato nel database Excel.")
+                if key=="family_media_xlsx":
+                    parsed_family=parse_family_media_database(data)
+                    if not parsed_family:
+                        raise ValueError("Nessuna FAMIGLIA PRODOTTO leggibile trovata nel database Excel.")
                 if key=="home_technical_xlsx":
                     parsed_technical=parse_home_technical_database(data)
                     if not parsed_technical.get("products") or not parsed_technical.get("models"):
@@ -6291,6 +6337,7 @@ def catalog_management_page(user):
                 save_catalog_asset(key,upload.name,data)
                 parse_offer_price_list.clear()
                 parse_product_content_database.clear()
+                parse_family_media_database.clear()
                 parse_home_technical_database.clear()
                 load_catalog_asset.clear()
                 published=load_catalog_asset(key)
@@ -6424,12 +6471,26 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             content_records=parse_product_content_database(bytes(content_asset["content"]))
     except Exception:
         content_records={}
+    family_records={}
+    try:
+        family_asset=load_catalog_asset("family_media_xlsx")
+        if family_asset:
+            family_records=parse_family_media_database(bytes(family_asset["content"]))
+    except Exception:
+        family_records={}
     for i,r in enumerate(rows,1):
         lookup_keys=[normalize_product_text(r.get("model","")),normalize_product_text(PRODUCT_MODEL_MAP.get(str(r.get("code","")).strip(),"")),normalize_product_text(r.get("description","")),normalize_product_text(r.get("code",""))]
         product_rec={}
         for lookup_key in lookup_keys:
             if lookup_key and lookup_key in content_records:
                 product_rec=content_records[lookup_key]; break
+        family_rec=find_family_media(family_records, r.get("model","") or PRODUCT_MODEL_MAP.get(str(r.get("code","")).strip(),""), r.get("description","")) if family_records else {}
+        if family_rec:
+            # Il nuovo DB famiglia ha priorita' esclusivamente per immagine e QR.
+            product_rec=dict(product_rec)
+            if family_rec.get("product_image_bytes"): product_rec["product_image_bytes"]=family_rec["product_image_bytes"]
+            if family_rec.get("qr_code_bytes"): product_rec["qr_code_bytes"]=family_rec["qr_code_bytes"]
+            product_rec["media_family"]=family_rec.get("family","")
         story.append(PageBreak())
         model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or '')
         short_desc=str(r.get('home_pdf_subtitle') or product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
@@ -6466,6 +6527,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
                 product_image=None
         if product_image is None:
             diag='; '.join(product_rec.get('media_diagnostics',[]) or [])
+            if product_rec.get('media_family'): diag=f"Famiglia: {product_rec.get('media_family')}"
             product_image=Paragraph('<font color="#888888">Immagine non disponibile</font>',styles['BodyText'])
             if diag:
                 visual_diag=Paragraph(f'<font size=6 color="#888888">Diagnostica media: {diag}</font>',styles['BodyText'])
