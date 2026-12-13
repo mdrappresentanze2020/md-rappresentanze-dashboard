@@ -6125,8 +6125,14 @@ def home_technical_offer_data(code, description="", model=""):
         tokens=norm.split()
         for i in range(0,max(0,len(tokens)-len(fam_tokens)+1)):
             if tokens[i:i+len(fam_tokens)]==fam_tokens and i+len(fam_tokens)<len(tokens):
-                candidate=tokens[i+len(fam_tokens)]
-                if any(ch.isdigit() for ch in candidate): size=candidate; break
+                rest=tokens[i+len(fam_tokens):]
+                candidate=rest[0]
+                # La normalizzazione separa il punto: 3.1 diventa [3, 1]. Ricomponi la grandezza.
+                if candidate.isdigit() and len(rest)>1 and rest[1].isdigit():
+                    size=candidate+"."+rest[1]
+                elif any(ch.isdigit() for ch in candidate):
+                    size=candidate
+                if size: break
     # Fallback prudente: cerca una grandezza nota del DB presente come token completo.
     if not size:
         known=[]
