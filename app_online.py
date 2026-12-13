@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V139: modifica esclusivamente il caricamento delle immagini dal database famiglie con fallback XLSX diretto.
 # V138: TIPOLOGIA HOME solo dal record tecnico esatto, riepilogo area-aware, media famiglia senza sovrascritture.
 # V137: separa HOME/SPLIT da VRF; VRF mantiene database descrizioni, famiglie gestisce solo media.
 # V136: PDF usa solo database famiglie per media; ripristina dati tecnici HOME e TIPOLOGIA senza fallback.
@@ -6096,6 +6097,52 @@ def parse_family_media_database(content):
             if col==6: records[key]["qr_code_bytes"]=encoded
         except Exception:
             continue
+    records=hydrate_family_media_from_xlsx(content,records)
+    return records
+
+def hydrate_family_media_from_xlsx(content, records):
+    """Fallback robusto: legge direttamente drawing/media dal pacchetto XLSX e assegna colonna E/F alla riga famiglia."""
+    try:
+        import zipfile, posixpath, xml.etree.ElementTree as ET
+        from pathlib import PurePosixPath
+        ns={"m":"http://schemas.openxmlformats.org/spreadsheetml/2006/main","r":"http://schemas.openxmlformats.org/officeDocument/2006/relationships","xdr":"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing","a":"http://schemas.openxmlformats.org/drawingml/2006/main"}
+        with zipfile.ZipFile(io.BytesIO(content)) as z:
+            wb=ET.fromstring(z.read("xl/workbook.xml")); rels=ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
+            relmap={e.attrib["Id"]:e.attrib["Target"] for e in rels}
+            sheet_path=None
+            for sh in wb.findall("m:sheets/m:sheet",ns):
+                if sh.attrib.get("name")=="FAMIGLIE_PRODOTTO":
+                    target=relmap.get(sh.attrib.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"),"")
+                    sheet_path=posixpath.normpath(posixpath.join("xl",target)).replace("xl/xl/","xl/"); break
+            if not sheet_path: return records
+            # row -> family key, from already parsed records ordering via openpyxl values
+            from openpyxl import load_workbook
+            owb=load_workbook(io.BytesIO(content),data_only=True,read_only=True); ows=owb["FAMIGLIE_PRODOTTO"]
+            rowkey={r:normalize_product_text(str(ows.cell(r,1).value or "")) for r in range(2,ows.max_row+1)}
+            srels_path=str(PurePosixPath(sheet_path).parent/"_rels"/(PurePosixPath(sheet_path).name+".rels"))
+            if srels_path not in z.namelist(): return records
+            sxml=ET.fromstring(z.read(sheet_path)); srels=ET.fromstring(z.read(srels_path)); sr={e.attrib["Id"]:e.attrib["Target"] for e in srels}
+            drawing=sxml.find("m:drawing",ns)
+            if drawing is None: return records
+            dtarget=sr.get(drawing.attrib.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"),"")
+            dpath=posixpath.normpath(posixpath.join(posixpath.dirname(sheet_path),dtarget))
+            drpath=str(PurePosixPath(dpath).parent/"_rels"/(PurePosixPath(dpath).name+".rels"))
+            dxml=ET.fromstring(z.read(dpath)); dr=ET.fromstring(z.read(drpath)); drm={e.attrib["Id"]:e.attrib["Target"] for e in dr}
+            for an in dxml.findall("xdr:oneCellAnchor",ns)+dxml.findall("xdr:twoCellAnchor",ns):
+                fr=an.find("xdr:from",ns); blip=an.find(".//a:blip",ns)
+                if fr is None or blip is None: continue
+                row=int(fr.find("xdr:row",ns).text or 0)+1; col=int(fr.find("xdr:col",ns).text or 0)+1
+                if col not in (5,6): continue
+                key=rowkey.get(row,""); rec=records.get(key)
+                if not rec: continue
+                rid=blip.attrib.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed",""); target=drm.get(rid,"")
+                if not target: continue
+                media=posixpath.normpath(posixpath.join(posixpath.dirname(dpath),target))
+                if media not in z.namelist(): continue
+                field="product_image_bytes" if col==5 else "qr_code_bytes"
+                if not rec.get(field): rec[field]=base64.b64encode(z.read(media)).decode("ascii")
+    except Exception:
+        pass
     return records
 
 def find_family_media(records, model, description=""):
