@@ -6105,44 +6105,56 @@ def parse_home_technical_database(content):
     }
 
 def home_technical_offer_data(code, description="", model=""):
-    """Cerca i dati HOME nel database tecnico pubblicato senza alterare prezzi o immagini dell'offerta."""
+    """Abbina famiglia e grandezza HOME ai record tecnici pubblicati."""
     try:
         db=load_home_technical_database()
     except Exception as exc:
         return {"_diagnostica":f"Database tecnico HOME non disponibile: {exc}"}
-    needles=[normalize_product_text(x) for x in (code, model, description) if str(x).strip()]
-    def field(rec, names):
-        for k,v in rec.items():
-            nk=normalize_product_text(k)
-            if any(normalize_product_text(n)==nk for n in names) and str(v).strip(): return v
-        return ""
-    product={}
-    for rec in db.get("products",[]):
-        hay=" ".join(normalize_product_text(v) for v in rec.values() if str(v).strip())
-        if any(n and n in hay for n in needles): product=rec; break
-    model_rec={}
-    model_needles=list(needles)
-    if product:
-        for k,v in product.items():
-            if any(x in normalize_product_text(k) for x in ("modello","sigla","grandezza","taglia")) and str(v).strip():
-                model_needles.append(normalize_product_text(v))
+    raw=" ".join(str(x) for x in (model,description) if str(x).strip())
+    norm=normalize_product_text(raw)
+    # Le famiglie vengono cercate con il nome tecnico presente in HOME_RESE_MODELLI.
+    families=[]
     for rec in db.get("models",[]):
-        hay=" ".join(normalize_product_text(v) for v in rec.values() if str(v).strip())
-        if any(n and n in hay for n in model_needles): model_rec=rec; break
-    technical={}
-    for rec in (product,model_rec):
-        for k,v in rec.items():
-            if str(v).strip(): technical[str(k)]=v
-    if not technical:
-        technical["_diagnostica"]=f"Nessuna corrispondenza HOME per codice={code} | modello={model} | descrizione={description}"
-    return technical
+        fam=str(rec.get("SET / FAMIGLIA","")).strip()
+        if fam and fam not in families: families.append(fam)
+    family=next((f for f in sorted(families,key=len,reverse=True) if normalize_product_text(f) in norm),"")
+    # La grandezza e il token che segue la famiglia; suffissi commerciali (es. NO HMI) restano esclusi.
+    size=""
+    if family:
+        fam_tokens=normalize_product_text(family).split()
+        tokens=norm.split()
+        for i in range(0,max(0,len(tokens)-len(fam_tokens)+1)):
+            if tokens[i:i+len(fam_tokens)]==fam_tokens and i+len(fam_tokens)<len(tokens):
+                candidate=tokens[i+len(fam_tokens)]
+                if any(ch.isdigit() for ch in candidate): size=candidate; break
+    # Fallback prudente: cerca una grandezza nota del DB presente come token completo.
+    if not size:
+        known=[]
+        for rec in db.get("models",[]):
+            g=str(rec.get("GRANDEZZA","")).strip()
+            if g and g not in known: known.append(g)
+        size=next((g for g in sorted(known,key=len,reverse=True) if normalize_product_text(g) in norm.split()),"")
+    matches=[]
+    for rec in db.get("models",[]):
+        fam_ok=family and normalize_product_text(rec.get("SET / FAMIGLIA",""))==normalize_product_text(family)
+        g=normalize_product_text(rec.get("GRANDEZZA",""))
+        size_ok=size and (g==normalize_product_text(size) or normalize_product_text(size) in g.split())
+        if fam_ok and size_ok: matches.append(rec)
+    if len(matches)==1:
+        return dict(matches[0])
+    if not family or not size:
+        return {"_diagnostica":f"Abbinamento HOME incompleto: famiglia={family or 'non trovata'} | grandezza={size or 'non trovata'} | modello={model}"}
+    if not matches:
+        return {"_diagnostica":f"Nessuna resa HOME per famiglia={family} | grandezza={size}"}
+    return {"_diagnostica":f"Abbinamento HOME ambiguo per famiglia={family} | grandezza={size}: {len(matches)} righe"}
+
 
 def enrich_offer_item_home(item):
     tech=home_technical_offer_data(item.get("code",""),item.get("description",""),item.get("model",item.get("Modello","")))
     if tech:
         item["home_technical"]=tech
         # Sintesi leggibile, senza sovrascrivere descrizioni/prezzi esistenti.
-        preferred=("resa","potenza","capacita","capacità","cop","eer","scop","seer","grandezza","taglia","modello")
+        preferred=("riscaldamento","raffrescamento","cop","eer","grandezza","set / famiglia","pagina pdf")
         parts=[]
         for k,v in tech.items():
             if any(p in normalize_product_text(k) for p in preferred) and str(v).strip(): parts.append(f"{k}: {v}")
