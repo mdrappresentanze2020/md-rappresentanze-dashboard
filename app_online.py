@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V147: aggiunge ImageReader nello stesso scope di build_offer_pdf; nessun altro comportamento modificato.
 # V146c: correzione mirata solo build_offer_pdf: alias RLImage importato nello stesso scope.
 # V145b: corregge pagina bianca della v145, importa ImageReader in modo sicuro e mantiene il portale completo.
 # V144: diagnostica media sempre visibile e indipendente dal ramo immagine; nessuna logica commerciale modificata.
@@ -6489,6 +6490,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
         from reportlab.lib.enums import TA_RIGHT,TA_LEFT
         from reportlab.lib.units import mm
+        from reportlab.lib.utils import ImageReader
         from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage, PageBreak
         from reportlab.graphics.shapes import Drawing
         from reportlab.graphics.barcode.qr import QrCodeWidget
