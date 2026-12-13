@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V148: design media: sfondo prodotto bianco, upscale conservativo e QR vettoriale da URL verificato.
 # V147: aggiunge ImageReader nello stesso scope di build_offer_pdf; nessun altro comportamento modificato.
 # V146c: correzione mirata solo build_offer_pdf: alias RLImage importato nello stesso scope.
 # V145b: corregge pagina bianca della v145, importa ImageReader in modo sicuro e mantiene il portale completo.
@@ -6082,13 +6083,14 @@ def parse_family_media_database(content):
     fam_col=headers.get(normalize_product_text("FAMIGLIA PRODOTTO"),1)
     name_col=headers.get(normalize_product_text("NOME COMMERCIALE"),2)
     area_col=headers.get(normalize_product_text("AREA"),3)
+    qr_url_col=headers.get(normalize_product_text("QR URL"),9)
     records={}
     row_to_key={}
     for row in range(2,ws.max_row+1):
         family=str(ws.cell(row,fam_col).value or "").strip()
         if not family: continue
         key=normalize_product_text(family)
-        rec={"family":family,"commercial_name":str(ws.cell(row,name_col).value or "").strip(),"area":str(ws.cell(row,area_col).value or "").strip(),"product_image_bytes":"","qr_code_bytes":""}
+        rec={"family":family,"commercial_name":str(ws.cell(row,name_col).value or "").strip(),"area":str(ws.cell(row,area_col).value or "").strip(),"qr_url":str(ws.cell(row,qr_url_col).value or "").strip(),"product_image_bytes":"","qr_code_bytes":""}
         # Non sovrascrivere una famiglia gia' registrata: le immagini della riga specifica
         # verranno poi aggregate sullo stesso record famiglia.
         if key not in records: records[key]=rec
@@ -6590,6 +6592,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             product_rec=dict(product_rec)
             if family_rec.get("product_image_bytes"): product_rec["product_image_bytes"]=family_rec["product_image_bytes"]
             if family_rec.get("qr_code_bytes"): product_rec["qr_code_bytes"]=family_rec["qr_code_bytes"]
+            if family_rec.get("qr_url"): product_rec["qr_url"]=family_rec["qr_url"]
             product_rec["media_family"]=family_rec.get("family","")
         story.append(PageBreak())
         model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or '')
@@ -6602,15 +6605,20 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         technical_details=str(r.get('technical_details') or '').strip()
         story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
         story.append(Spacer(1,3*mm))
-        # Usa esclusivamente il QR verificato presente nel database Excel.
+        # QR: se il database contiene l'URL verificato, rigenera un QR vettoriale nitido.
         qr_drawing=None
-        qr_b64=str(product_rec.get("qr_code_bytes") or r.get("qr_code_bytes") or "")
-        if qr_b64:
+        qr_url=str(product_rec.get("qr_url") or "").strip()
+        if qr_url.startswith("http://") or qr_url.startswith("https://"):
             try:
-                qr_raw=base64.b64decode(qr_b64)
-                qr_drawing=RLImage(io.BytesIO(qr_raw),width=28*mm,height=28*mm)
-            except Exception:
-                qr_drawing=None
+                _q=QrCodeWidget(qr_url); _b=_q.getBounds(); _qw=_b[2]-_b[0]; _qh=_b[3]-_b[1]
+                qr_drawing=Drawing(30*mm,30*mm,transform=[(26*mm)/_qw,0,0,(26*mm)/_qh,2*mm,2*mm]); qr_drawing.add(_q)
+            except Exception: qr_drawing=None
+        if qr_drawing is None:
+            qr_b64=str(product_rec.get("qr_code_bytes") or r.get("qr_code_bytes") or "")
+            if qr_b64:
+                try:
+                    qr_raw=base64.b64decode(qr_b64); qr_drawing=RLImage(io.BytesIO(qr_raw),width=28*mm,height=28*mm)
+                except Exception: qr_drawing=None
         product_image=None
         image_b64=str(product_rec.get("product_image_bytes") or r.get("product_image_bytes") or "")
         if image_b64:
@@ -6619,10 +6627,27 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
                 # Normalizza sempre l'immagine incorporata in PNG RGB prima di passarla a ReportLab.
                 # Evita problemi con JPEG/PNG indicizzati, alpha o stream XLSX non riutilizzabili.
                 from PIL import Image as PILImage
-                _pil=PILImage.open(io.BytesIO(image_raw)).convert("RGBA")
-                _bg=PILImage.new("RGBA",_pil.size,(255,255,255,255)); _bg.alpha_composite(_pil)
-                _rgb=_bg.convert("RGB")
-                _png=io.BytesIO(); _rgb.save(_png,format="PNG"); _png_bytes=_png.getvalue()
+                _pil=PILImage.open(io.BytesIO(image_raw)).convert("RGB")
+                # Rimuove solo lo sfondo scuro collegato ai bordi, preservando le parti scure del prodotto.
+                import numpy as _np
+                _a=_np.array(_pil); _dark=(_a[:,:,0]<45)&(_a[:,:,1]<45)&(_a[:,:,2]<45)
+                _h,_w=_dark.shape; _seen=_np.zeros((_h,_w),dtype=bool); _stack=[]
+                for _x in range(_w):
+                    if _dark[0,_x]: _stack.append((0,_x))
+                    if _dark[_h-1,_x]: _stack.append((_h-1,_x))
+                for _y in range(_h):
+                    if _dark[_y,0]: _stack.append((_y,0))
+                    if _dark[_y,_w-1]: _stack.append((_y,_w-1))
+                while _stack:
+                    _y,_x=_stack.pop()
+                    if _seen[_y,_x] or not _dark[_y,_x]: continue
+                    _seen[_y,_x]=True
+                    if _y>0:_stack.append((_y-1,_x))
+                    if _y<_h-1:_stack.append((_y+1,_x))
+                    if _x>0:_stack.append((_y,_x-1))
+                    if _x<_w-1:_stack.append((_y,_x+1))
+                _a[_seen]=255; _rgb=PILImage.fromarray(_a).resize((_w*3,_h*3),PILImage.Resampling.LANCZOS)
+                _png=io.BytesIO(); _rgb.save(_png,format="PNG",optimize=True); _png_bytes=_png.getvalue()
                 image_reader=ImageReader(io.BytesIO(_png_bytes)); iw,ih=image_reader.getSize()
                 max_w,max_h=50*mm,58*mm
                 # Dimensioni finali in punti ReportLab, preservando il rapporto immagine.
