@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V138: TIPOLOGIA HOME solo dal record tecnico esatto, riepilogo area-aware, media famiglia senza sovrascritture.
 # V137: separa HOME/SPLIT da VRF; VRF mantiene database descrizioni, famiglie gestisce solo media.
 # V136: PDF usa solo database famiglie per media; ripristina dati tecnici HOME e TIPOLOGIA senza fallback.
 # V135: rimuove upload del vecchio database immagini/QR; resta il nuovo database FAMIGLIE_PRODOTTO.
@@ -6274,20 +6275,12 @@ def enrich_offer_item_home(item):
             commercial=home_commercial_description(tech)
             if commercial:
                 item["description"]=commercial
-            # Solo HOME: sottotitolo breve per la scheda PDF.
-            # La descrizione completa resta separata e il listino VRF non viene modificato.
-            try:
-                db=load_home_technical_database()
-                nf=normalize_product_text(str(tech.get("SET / FAMIGLIA", "")))
-                for rec in db.get("products", []):
-                    searchable=" ".join(str(v) for v in rec.values() if str(v).strip())
-                    if nf and nf in normalize_product_text(searchable):
-                        subtitle=str(rec.get("TIPOLOGIA", "") or "").strip()
-                        if subtitle:
-                            item["home_pdf_subtitle"]=subtitle
-                            break
-            except Exception:
-                pass
+            # HOME: la TIPOLOGIA deve appartenere allo stesso record tecnico abbinato.
+            # Non cercare valori in altre righe della stessa famiglia (evita HYDRO-SPLIT BOX).
+            subtitle=str(tech.get("TIPOLOGIA", "") or "").strip()
+            item["home_pdf_subtitle"]=subtitle
+            item["typology"]=subtitle
+            item["short_description"]=subtitle
         # Sintesi leggibile dei dati tecnici.
         preferred=("riscaldamento","raffrescamento","cop","eer","grandezza","set / famiglia","pagina pdf")
         parts=[]
@@ -6466,12 +6459,25 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
     story.append(PageBreak())
     # OFFER PAGE
     top2=Table([[clivet_logo,mbt_logo]],colWidths=[92*mm,92*mm]); top2.setStyle(TableStyle([('ALIGN',(0,0),(0,0),'LEFT'),('ALIGN',(1,0),(1,0),'RIGHT'),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)])); story.append(top2); story.append(Spacer(1,8*mm))
+    # Carica in anticipo il DB famiglie per usare la stessa classificazione anche nel riepilogo.
+    summary_family_records={}
+    try:
+        _fa=load_catalog_asset("family_media_xlsx")
+        if _fa: summary_family_records=parse_family_media_database(bytes(_fa["content"]))
+    except Exception: summary_family_records={}
     avail=offer_availability_map(); factor=(1-float(discount1)/100)*(1-float(discount2)/100); goods=0
     data=[['N.','Q.TÀ','CODICE','MODELLO',Paragraph('<b>DESCRIZIONE SINTETICA</b>',styles['Normal']),Paragraph('<b>PRIMA DATA<br/>UTILE</b>',styles['Normal']),Paragraph('<b>NETTO<br/>UNITARIO</b>',styles['Normal']),Paragraph('<b>NETTO<br/>TOTALE</b>',styles['Normal'])]]
     for i,r in enumerate(rows,1):
         line_discount=float(r.get('line_discount',(1-factor)*100.0)); net=float(r['price'])*(1-line_discount/100.0)*(1+float(markup)/100.0); total=net*int(r['qty']); goods+=total; av=avail.get(str(r['code']).strip().upper(),'-')
         model=str(r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or r.get('description') or '')
-        short_desc=str((r.get('typology') or r.get('home_pdf_subtitle') or '') if r.get('home_technical') and not r.get('home_technical',{}).get('_diagnostica') else (r.get('short_description') or r.get('description') or ''))
+        _fam=find_family_media(summary_family_records, model, r.get('description','')) if summary_family_records else {}
+        _area=offer_product_area(r,_fam)
+        if _area=='HOME':
+            enrich_offer_item_home(r); short_desc=str(r.get('typology') or '')
+        elif _area=='VRF':
+            short_desc=str(r.get('short_description') or r.get('description') or '')
+        else:
+            short_desc=str(r.get('short_description') or '')
         data.append([f'{i:02d}',str(r['qty']),str(r['code']),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText']),Paragraph(str(av),styles['BodyText']),euro(net),Paragraph(f'<b>{euro(total)}</b>',styles['Normal'])])
     transport_value=goods*float(transport)/100; grand=goods+transport_value+float(mif)
     if transport_value: data.append(['','','','','',Paragraph('<font color="#0084bb"><b>COSTO TOTALE DEL TRASPORTO</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(transport_value)}</b>',styles['Normal'])])
@@ -6562,13 +6568,8 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             except Exception:
                 product_image=None
         if product_image is None:
-            diag='; '.join(product_rec.get('media_diagnostics',[]) or [])
-            if product_rec.get('media_family'): diag=f"Famiglia: {product_rec.get('media_family')}"
             product_image=Paragraph('<font color="#888888">Immagine non disponibile</font>',styles['BodyText'])
-            if diag:
-                visual_diag=Paragraph(f'<font size=6 color="#888888">Diagnostica media: {diag}</font>',styles['BodyText'])
-            else:
-                visual_diag=Paragraph('<font size=6 color="#888888">Diagnostica media: nessun oggetto associato al record</font>',styles['BodyText'])
+            visual_diag=None
         else:
             visual_diag=None
         visual_rows=[[product_image]]
