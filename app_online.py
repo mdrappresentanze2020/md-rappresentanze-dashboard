@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V151: estende orizzontalmente le righe riepilogo trasporto, MIF e totale netto nel PDF.
 # V150: applica trasporto minimo di 50 euro quando la percentuale di trasporto e maggiore di zero.
 # V148: design media: sfondo prodotto bianco, upscale conservativo e QR vettoriale da URL verificato.
 # V147: aggiunge ImageReader nello stesso scope di build_offer_pdf; nessun altro comportamento modificato.
@@ -6546,10 +6547,17 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             short_desc=str(r.get('short_description') or '')
         data.append([f'{i:02d}',str(r['qty']),str(r['code']),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText']),Paragraph(str(av),styles['BodyText']),euro(net),Paragraph(f'<b>{euro(total)}</b>',styles['Normal'])])
     transport_value=goods*float(transport)/100; transport_value=max(50.0,transport_value) if float(transport)>0 else 0.0; grand=goods+transport_value+float(mif)
-    if transport_value: data.append(['','','','','',Paragraph('<font color="#0084bb"><b>COSTO TOTALE DEL TRASPORTO</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(transport_value)}</b>',styles['Normal'])])
-    if float(mif): data.append(['','','','','',Paragraph('<font color="#0084bb"><b>QUOTA MIF</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(float(mif))}</b>',styles['Normal'])])
-    data.append(['','','','','',Paragraph('<font color="#0084bb"><b>TOTALE NETTO OFFERTA</b></font>',styles['Normal']),'',Paragraph(f'<font color="#0084bb"><b>{euro(grand)}</b></font>',styles['Normal'])])
-    tab=Table(data,repeatRows=1,colWidths=[8*mm,10*mm,21*mm,28*mm,48*mm,26*mm,22*mm,24*mm]); tab.setStyle(TableStyle([('LINEBELOW',(0,0),(-1,0),.7,colors.black),('VALIGN',(0,0),(-1,-1),'TOP'),('ALIGN',(1,0),(-1,-1),'CENTER'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),('TOPPADDING',(0,1),(-1,-1),4),('BOTTOMPADDING',(0,1),(-1,-1),4),('BACKGROUND',(0,-1),(-1,-1),pale)])); story.append(tab)
+    _transport_row=None; _mif_row=None
+    if transport_value:
+        _transport_row=len(data); data.append(['',Paragraph('<font color="#0084bb"><b>COSTO TOTALE DEL TRASPORTO</b></font>',styles['Normal']),'','','','','',Paragraph(f'<b>{euro(transport_value)}</b>',styles['Normal'])])
+    if float(mif):
+        _mif_row=len(data); data.append(['',Paragraph('<font color="#0084bb"><b>QUOTA MIF</b></font>',styles['Normal']),'','','','','',Paragraph(f'<b>{euro(float(mif))}</b>',styles['Normal'])])
+    _total_row=len(data); data.append(['',Paragraph('<font color="#0084bb"><b>TOTALE NETTO OFFERTA</b></font>',styles['Normal']),'','','','','',Paragraph(f'<font color="#0084bb"><b>{euro(grand)}</b></font>',styles['Normal'])])
+    tab=Table(data,repeatRows=1,colWidths=[8*mm,10*mm,21*mm,28*mm,48*mm,26*mm,22*mm,24*mm]); tab.setStyle(TableStyle([('LINEBELOW',(0,0),(-1,0),.7,colors.black),('VALIGN',(0,0),(-1,-1),'TOP'),('ALIGN',(1,0),(-1,-1),'CENTER'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),('TOPPADDING',(0,1),(-1,-1),4),('BOTTOMPADDING',(0,1),(-1,-1),4),('BACKGROUND',(0,-1),(-1,-1),pale)]))
+    _summary_spans=[('SPAN',(1,_total_row),(6,_total_row)),('ALIGN',(1,_total_row),(6,_total_row),'RIGHT')]
+    if _transport_row is not None: _summary_spans += [('SPAN',(1,_transport_row),(6,_transport_row)),('ALIGN',(1,_transport_row),(6,_transport_row),'RIGHT')]
+    if _mif_row is not None: _summary_spans += [('SPAN',(1,_mif_row),(6,_mif_row)),('ALIGN',(1,_mif_row),(6,_mif_row),'RIGHT')]
+    tab.setStyle(TableStyle(_summary_spans)); story.append(tab)
     story.append(Spacer(1,5*mm)); story.append(Paragraph('* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.',ParagraphStyle('note',parent=styles['BodyText'],fontSize=8)))
     if notes: story += [Spacer(1,4*mm),Paragraph('<b>Note</b><br/>'+notes,styles['BodyText'])]
     # SCHEDE PRODOTTO NUMERATE. Recupera sempre i dati dal database pubblicato.
