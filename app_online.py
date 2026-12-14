@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V152: aggiunge Archivio offerte nel menu Admin con elenco e riapertura delle offerte salvate.
 # V151: estende orizzontalmente le righe riepilogo trasporto, MIF e totale netto nel PDF.
 # V150: applica trasporto minimo di 50 euro quando la percentuale di trasporto e maggiore di zero.
 # V148: design media: sfondo prodotto bianco, upscale conservativo e QR vettoriale da URL verificato.
@@ -6787,6 +6788,39 @@ def offers_page(user,client_admin=False):
             with db_connection().session as session: session.execute(text("UPDATE saved_offers SET status='Convertita in ordine',updated_at=CURRENT_TIMESTAMP WHERE id=:id"),{'id':oid}); session.commit()
             st.session_state['offer_order_rows']=payload.get('rows',[]); st.session_state['sidebar_selected_page']='Invia Ordine'; st.rerun()
 
+def admin_offers_archive_page(user):
+    if user.get("role")!="admin":
+        st.error("Sezione riservata all'Admin."); return
+    ensure_offer_store()
+    st.title("Archivio offerte")
+    with db_connection().session as session:
+        rows=session.execute(text("SELECT * FROM saved_offers ORDER BY updated_at DESC, id DESC")).mappings().all()
+    if not rows:
+        st.info("Nessuna offerta salvata."); return
+    summary=[]; payloads={}
+    for r in rows:
+        try: payload=json.loads(r.get("payload_json") or "{}")
+        except Exception: payload={}
+        payloads[int(r["id"])]=payload
+        goods=0.0
+        for item in payload.get("rows",[]) or []:
+            try:
+                price=float(item.get("price",0) or 0); qty=float(item.get("qty",0) or 0); disc=float(item.get("line_discount",payload.get("total_discount",0)) or 0); markup=float(payload.get("markup",0) or 0)
+                goods += price*qty*(1-disc/100.0)*(1+markup/100.0)
+            except Exception: pass
+        transport=float(payload.get("transport",0) or 0); tv=goods*transport/100.0; tv=max(50.0,tv) if transport>0 else 0.0
+        total=goods+tv+float(payload.get("mif",0) or 0)
+        summary.append({"ID":int(r["id"]),"Offerta":r.get("reference",""),"Cliente":payload.get("customer_name","") or r.get("customer_code",""),"Stato":r.get("status",""),"Totale":euro(total),"Aggiornata":str(r.get("updated_at","") or "")})
+    st.dataframe(light_table(pd.DataFrame(summary)),use_container_width=True,hide_index=True)
+    labels={x["ID"]:f'{x["Offerta"]} | {x["Cliente"]} | {x["Stato"]}' for x in summary}
+    oid=st.selectbox("Seleziona offerta",list(labels),format_func=lambda x:labels[x],key="admin_archive_offer")
+    rec=next(r for r in rows if int(r["id"])==int(oid)); payload=payloads[int(oid)]
+    st.write(f'**Cliente:** {payload.get("customer_name","") or rec.get("customer_code","")}')
+    st.write(f'**Stato:** {rec.get("status","")}')
+    st.dataframe(light_table(pd.DataFrame(payload.get("rows",[]) or [])),use_container_width=True,hide_index=True)
+    if st.button("Apri e modifica",type="primary",key="admin_archive_edit"):
+        st.session_state["editing_offer_id"]=int(oid); st.session_state["offer_cart"]=payload.get("rows",[]) or []; st.session_state["editing_offer_data"]=payload; st.session_state["sidebar_selected_page"]="Crea offerta Admin"; st.rerun()
+
 def offer_customer_identity(user):
     code=str(user.get("customer_code","") or "").strip().upper()
     username=str(user.get("username","") or "").strip().lower()
@@ -7302,7 +7336,7 @@ with st.sidebar:
     elif user.get("role")=="admin":
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
-            "Ordini e logistica":["Disponibilità","Crea offerta Admin","Richieste prenotazione","Richiesta di offerta","Ordini Clienti","Conferme Ordine","DDT"],
+            "Ordini e logistica":["Disponibilità","Crea offerta Admin","Archivio offerte","Richieste prenotazione","Richiesta di offerta","Ordini Clienti","Conferme Ordine","DDT"],
             "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Database offerte","Aggiorna dati"],
             "NEWS":["Gestione News"],
             "Appuntamenti":["Richiesta appuntamento"],
@@ -7347,6 +7381,7 @@ if page=="Conferme Ordine": document_archive_page(user,"conferma");st.stop()
 if page=="DDT": document_archive_page(user,"ddt");st.stop()
 if page=="Le mie offerte": offers_page(user,False);st.stop()
 if page=="Offerte cliente": offers_page(user,True);st.stop()
+if page=="Archivio offerte": admin_offers_archive_page(user);st.stop()
 if page=="Database offerte": catalog_management_page(user);st.stop()
 if page=="Listini": user_catalogs_page(user);st.stop()
 if page=="Crea offerta Admin": admin_offer_page(user);st.stop()
