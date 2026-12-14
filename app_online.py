@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V153: migliora abbinamento dati tecnici HOME per codice, sigla normalizzata, famiglia e grandezza.
 # V152: aggiunge Archivio offerte nel menu Admin con elenco e riapertura delle offerte salvate.
 # V151: estende orizzontalmente le righe riepilogo trasporto, MIF e totale netto nel PDF.
 # V150: applica trasporto minimo di 50 euro quando la percentuale di trasporto e maggiore di zero.
@@ -6259,42 +6260,68 @@ def parse_home_technical_database(content):
     }
 
 def home_technical_offer_data(code, description="", model=""):
-    """Abbina famiglia e grandezza HOME ai record tecnici pubblicati."""
+    """Abbina HOME prima per codice/sigla prodotto, poi per famiglia e grandezza."""
     try:
         db=load_home_technical_database()
     except Exception as exc:
         return {"_diagnostica":f"Database tecnico HOME non disponibile: {exc}"}
+    import re
+    def compact(value):
+        return re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
+    code_key=compact(code); model_key=compact(model); desc_key=compact(description)
     raw=" ".join(str(x) for x in (model,description) if str(x).strip())
     norm=normalize_product_text(raw)
-    # Le famiglie vengono cercate con il nome tecnico presente in HOME_RESE_MODELLI.
+
+    # 1) Cerca il prodotto esatto nel foglio HOME_PRODOTTI. Questo evita che spazi e trattini
+    # nella sigla impediscano di ricavare famiglia e grandezza corrette.
+    product_match=None; best_score=-1
+    for rec in db.get("products",[]):
+        values={str(k):str(v or "") for k,v in rec.items()}
+        joined=" ".join(values.values()); joined_key=compact(joined)
+        score=0
+        if code_key and any(compact(v)==code_key for v in values.values()): score=1000
+        elif model_key and any(compact(v)==model_key for v in values.values()): score=900
+        elif model_key and len(model_key)>=6 and model_key in joined_key: score=700+len(model_key)
+        elif desc_key and len(desc_key)>=6 and desc_key in joined_key: score=600+len(desc_key)
+        if score>best_score: best_score=score; product_match=rec if score>0 else product_match
+
+    family=""; size=""
+    if product_match:
+        family=str(product_match.get("SET / FAMIGLIA","") or product_match.get("FAMIGLIA","") or product_match.get("SIGLA / SISTEMA","")).strip()
+        size=str(product_match.get("GRANDEZZA","") or product_match.get("TAGLIA","") or product_match.get("SIZE","")).strip().replace(",",".")
+
+    # 2) Fallback: ricerca famiglia tollerante a spazi, trattini e maiuscole.
     families=[]
     for rec in db.get("models",[]):
         fam=str(rec.get("SET / FAMIGLIA","")).strip()
         if fam and fam not in families: families.append(fam)
-    family=next((f for f in sorted(families,key=len,reverse=True) if normalize_product_text(f) in norm),"")
-    # Estrai la grandezza direttamente dalla sigla originale, preservando il separatore decimale.
-    size=""
-    if family:
-        import re
-        fam_match=re.search(re.escape(str(family)), raw, flags=re.IGNORECASE)
-        if fam_match:
-            tail=raw[fam_match.end():].strip()
-            m=re.search(r"(?<!\d)(\d+(?:[.,]\d+)?)(?!\d)", tail)
-            if m:
-                size=m.group(1).replace(",", ".")
-    if not size:
-        import re
-        m=re.search(r"(?<!\d)(\d+[.,]\d+)(?!\d)", raw)
-        if m:
-            size=m.group(1).replace(",", ".")
+    if not family:
+        raw_key=compact(raw)
+        candidates=[f for f in families if len(compact(f))>=4 and compact(f) in raw_key]
+        if candidates: family=max(candidates,key=lambda f:len(compact(f)))
+
+    # 3) Se manca la grandezza, usa soltanto grandezze realmente disponibili per la famiglia.
+    family_rows=[r for r in db.get("models",[]) if family and compact(r.get("SET / FAMIGLIA",""))==compact(family)]
+    if not size and family_rows:
+        valid=[]
+        for r in family_rows:
+            g=str(r.get("GRANDEZZA","") or "").strip().replace(",",".")
+            if g and g not in valid: valid.append(g)
+        raw_tokens=re.findall(r"(?<!\d)(\d+(?:[.,]\d+)?)(?!\d)",raw)
+        for token in raw_tokens:
+            t=token.replace(",",".")
+            if any(compact(t)==compact(g) for g in valid): size=t; break
+        if not size and len(valid)==1: size=valid[0]
+
     matches=[]
-    for rec in db.get("models",[]):
-        fam_ok=family and normalize_product_text(rec.get("SET / FAMIGLIA",""))==normalize_product_text(family)
-        g=normalize_product_text(rec.get("GRANDEZZA",""))
-        size_ok=size and (g==normalize_product_text(size) or normalize_product_text(size) in g.split())
-        if fam_ok and size_ok: matches.append(rec)
-    if len(matches)==1:
-        return dict(matches[0])
+    for rec in family_rows:
+        g=str(rec.get("GRANDEZZA","") or "").strip().replace(",",".")
+        if size and compact(g)==compact(size): matches.append(rec)
+    if len(matches)==1: return dict(matches[0])
+    if not matches and product_match:
+        # Se HOME_PRODOTTI contiene gia' dati tecnici utili, restituiscili invece del falso negativo.
+        useful={k:v for k,v in product_match.items() if str(v or "").strip()}
+        if useful and (family or size): return useful
     if not family or not size:
         return {"_diagnostica":f"Dati tecnici HOME non disponibili per {model or code}"}
     if not matches:
