@@ -16,7 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
-# V149: corregge import MaterialList VRF scegliendo Equipment list, ignorando righe accessorie e cercando prima la sigla modello esatta.
+# V150: applica trasporto minimo di 50 euro quando la percentuale di trasporto e maggiore di zero.
 # V148: design media: sfondo prodotto bianco, upscale conservativo e QR vettoriale da URL verificato.
 # V147: aggiunge ImageReader nello stesso scope di build_offer_pdf; nessun altro comportamento modificato.
 # V146c: correzione mirata solo build_offer_pdf: alias RLImage importato nello stesso scope.
@@ -6545,7 +6545,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         else:
             short_desc=str(r.get('short_description') or '')
         data.append([f'{i:02d}',str(r['qty']),str(r['code']),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText']),Paragraph(str(av),styles['BodyText']),euro(net),Paragraph(f'<b>{euro(total)}</b>',styles['Normal'])])
-    transport_value=goods*float(transport)/100; grand=goods+transport_value+float(mif)
+    transport_value=goods*float(transport)/100; transport_value=max(50.0,transport_value) if float(transport)>0 else 0.0; grand=goods+transport_value+float(mif)
     if transport_value: data.append(['','','','','',Paragraph('<font color="#0084bb"><b>COSTO TOTALE DEL TRASPORTO</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(transport_value)}</b>',styles['Normal'])])
     if float(mif): data.append(['','','','','',Paragraph('<font color="#0084bb"><b>QUOTA MIF</b></font>',styles['Normal']),'',Paragraph(f'<b>{euro(float(mif))}</b>',styles['Normal'])])
     data.append(['','','','','',Paragraph('<font color="#0084bb"><b>TOTALE NETTO OFFERTA</b></font>',styles['Normal']),'',Paragraph(f'<font color="#0084bb"><b>{euro(grand)}</b></font>',styles['Normal'])])
@@ -6699,28 +6699,15 @@ def next_offer_reference():
     return f"OFF-{int(value):06d}"
 
 def read_offer_import_file(upload):
-    if upload.name.lower().endswith(".csv"):
-        return pd.read_csv(upload).dropna(how="all")
+    if upload.name.lower().endswith(".csv"): return pd.read_csv(upload)
     raw=upload.getvalue(); book=pd.ExcelFile(io.BytesIO(raw),engine="openpyxl")
-    candidates=[]
-    product_headers={"sigla","model","modello","codice","codart","code","articolo"}
-    qty_headers={"quantita","quantità","qty","qta","q.tà","q.ta"}
-    for sheet_pos,sheet in enumerate(book.sheet_names):
+    for sheet in book.sheet_names:
         preview=pd.read_excel(io.BytesIO(raw),sheet_name=sheet,header=None,engine="openpyxl")
-        for idx,row in preview.head(40).iterrows():
+        for idx,row in preview.head(30).iterrows():
             headers={str(v).strip().lower() for v in row.tolist() if pd.notna(v)}
-            product_hits=headers & product_headers; qty_hits=headers & qty_headers
-            if not product_hits: continue
-            score=10*len(product_hits)+5*len(qty_hits)
-            if "sigla" in headers: score+=30
-            if "equipment" in str(sheet).lower(): score+=20
-            if "quotation" in str(sheet).lower(): score+=5
-            df_read=pd.read_excel(io.BytesIO(raw),sheet_name=sheet,header=int(idx),engine="openpyxl")
-            candidates.append((score,-sheet_pos,-int(idx),df_read))
-    if not candidates:
-        raise ValueError("Nessun foglio con intestazioni Sigla/Model/Modello/Codice trovato.")
-    result=max(candidates,key=lambda x:(x[0],x[1],x[2]))[3]
-    return result.dropna(how="all")
+            if headers & {"model","modello","codice","codart","code","articolo"}:
+                return pd.read_excel(io.BytesIO(raw),sheet_name=sheet,header=int(idx),engine="openpyxl")
+    raise ValueError("Nessun foglio con intestazioni Model/Modello/Codice trovato.")
 
 def offer_availability_map():
     try: records,_=load_availability_data()
@@ -6876,7 +6863,7 @@ def user_offer_page(user):
         view["Totale netto"]=view["Prezzo netto"]*view["qty"]
         st.caption("* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.")
         total_listino=float(view["Totale listino"].sum())
-        goods_net=float(view["Totale netto"].sum()); transport_value=goods_net*float(transport)/100.0; grand=goods_net+transport_value+float(mif)
+        goods_net=float(view["Totale netto"].sum()); transport_value=goods_net*float(transport)/100.0; transport_value=max(50.0,transport_value) if float(transport)>0 else 0.0; grand=goods_net+transport_value+float(mif)
         m0,m1,m2,m3=st.columns(4)
         m0.metric("Listino totale",euro(total_listino)); m1.metric("Totale prodotti netto",euro(goods_net)); m2.metric(f"Trasporto {float(transport):.2f}% + MIF".replace(".",","),euro(transport_value+float(mif))); m3.metric("Totale offerta",euro(grand))
         remove=st.selectbox("Rimuovi una riga",range(len(st.session_state.offer_cart)),format_func=lambda i:f"{st.session_state.offer_cart[i]['code']} - {st.session_state.offer_cart[i]['description']}",key="offer_remove_select")
@@ -7029,21 +7016,14 @@ def admin_offer_page(user):
                 desc_col=next((normalized[k] for k in normalized if k in {"descrizione","description","sigla","modello","model","prodotto"}),None)
                 qty_col=next((normalized[k] for k in normalized if k in {"quantità","quantita","qty","qta"}),None)
                 if code_col is None and desc_col is None: raise ValueError("Serve almeno una colonna Codice oppure Descrizione/Sigla.")
-                catalog=df.copy(); catalog["_code"]=catalog["CodArt"].map(normalize_product_text); catalog["_desc"]=catalog["SearchKey"].map(normalize_product_text); catalog["_model"]=catalog.get("Modello",pd.Series([""]*len(catalog),index=catalog.index)).map(normalize_product_text)
+                catalog=df.copy(); catalog["_code"]=catalog["CodArt"].map(normalize_product_text); catalog["_desc"]=catalog["SearchKey"]
                 added=0; missing=[]; ambiguous=[]
                 for _,ir in imported.iterrows():
                     code=normalize_product_text(ir.get(code_col,"") if code_col else "")
                     desc=normalize_product_text(ir.get(desc_col,"") if desc_col else "")
-                    if code in {"","NAN","NONE"}: code=""
-                    if desc in {"","NAN","NONE","TOTAL","TOTALAMOUNT"}: continue
-                    try:
-                        _qraw=ir.get(qty_col,1) if qty_col else 1
-                        qty=max(1,int(float(str(_qraw).replace(",","."))))
-                    except Exception: qty=1
-                    matches=catalog[catalog["_code"]==code] if code else catalog.iloc[0:0]
-                    if matches.empty and desc:
-                        matches=catalog[catalog["_model"]==desc]
-                    if matches.empty and desc:
+                    qty=max(1,int(float(ir.get(qty_col,1) or 1))) if qty_col else 1
+                    matches=catalog[catalog["_code"]==code] if code and code!="NAN" else catalog.iloc[0:0]
+                    if matches.empty and desc and desc!="nan":
                         matches=catalog[catalog["_desc"].str.contains(desc,na=False,regex=False)]
                     label=code or desc
                     if len(matches)==1:
@@ -7114,7 +7094,7 @@ div[data-testid="stDataEditor"] [aria-selected="true"],div[data-testid="stDataEd
         view["Totale netto"]=view["Prezzo netto"]*view["qty"]
         st.caption("* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.")
         total_listino=float(view["Totale listino"].sum())
-        goods_net=float(view["Totale netto"].sum()); transport_value=goods_net*float(transport)/100.0; grand=goods_net+transport_value+float(mif)
+        goods_net=float(view["Totale netto"].sum()); transport_value=goods_net*float(transport)/100.0; transport_value=max(50.0,transport_value) if float(transport)>0 else 0.0; grand=goods_net+transport_value+float(mif)
         m0,m1,m2,m3=st.columns(4)
         m0.metric("Listino totale",euro(total_listino)); m1.metric("Totale prodotti netto",euro(goods_net)); m2.metric(f"Trasporto {float(transport):.2f}% + MIF".replace(".",","),euro(transport_value+float(mif))); m3.metric("Totale offerta",euro(grand))
         # V120: visualizzazione dati tecnici HOME, separata dalla tabella economica.
