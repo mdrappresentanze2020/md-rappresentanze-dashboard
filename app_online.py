@@ -16,6 +16,7 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
+# V154: velocizza il portale con cache mirata del database tecnico HOME, degli abbinamenti e della disponibilita.
 # V153: migliora abbinamento dati tecnici HOME per codice, sigla normalizzata, famiglia e grandezza.
 # V152: aggiunge Archivio offerte nel menu Admin con elenco e riapertura delle offerte salvate.
 # V151: estende orizzontalmente le righe riepilogo trasporto, MIF e totale netto nel PDF.
@@ -6259,6 +6260,7 @@ def parse_home_technical_database(content):
         "matrices": matrices.values.tolist(),
     }
 
+@st.cache_data(show_spinner=False, ttl=900, max_entries=2000)
 def home_technical_offer_data(code, description="", model=""):
     """Abbina HOME prima per codice/sigla prodotto, poi per famiglia e grandezza."""
     try:
@@ -6390,6 +6392,7 @@ def enrich_offer_item_home(item):
             if sample: item["technical_details"]=" | ".join(sample)
     return item
 
+@st.cache_data(show_spinner=False, ttl=900, max_entries=2)
 def load_home_technical_database():
     asset=load_catalog_asset("home_technical_xlsx")
     if not asset:
@@ -6745,6 +6748,7 @@ def read_offer_import_file(upload):
                 return pd.read_excel(io.BytesIO(raw),sheet_name=sheet,header=int(idx),engine="openpyxl")
     raise ValueError("Nessun foglio con intestazioni Model/Modello/Codice trovato.")
 
+@st.cache_data(show_spinner=False, ttl=60, max_entries=2)
 def offer_availability_map():
     try: records,_=load_availability_data()
     except Exception: return {}
