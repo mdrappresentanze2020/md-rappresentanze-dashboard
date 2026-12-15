@@ -6612,10 +6612,15 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         product_rec={}
         family_rec=find_family_media(family_records, r.get("model","") or PRODUCT_MODEL_MAP.get(str(r.get("code","")).strip(),""), r.get("description","")) if family_records else {}
         product_area=offer_product_area(r,family_rec)
-        if product_area=="VRF":
-            for lookup_key in lookup_keys:
+        # Recupera le descrizioni Excel anche per comandi, centralizzatori e accessori.
+        # Non limitare la ricerca ai soli prodotti classificati VRF.
+        if product_area not in ("HOME", "SPLIT"):
+            for lookup_key in (lookup_keys[3], lookup_keys[0], lookup_keys[1], lookup_keys[2]):
                 if lookup_key and lookup_key in content_records:
-                    product_rec=dict(content_records[lookup_key]); break
+                    candidate=content_records[lookup_key]
+                    if candidate.get("full_description"):
+                        product_rec=dict(candidate); break
+                    if not product_rec: product_rec=dict(candidate)
         if product_area in ("HOME","SPLIT"):
             # HOME e SPLIT seguono la stessa logica: niente descrizione VRF e arricchimento tecnico dedicato.
             # Al momento il database tecnico strutturato disponibile e' HOME; SPLIT mantiene i campi gia' presenti sulla riga.
@@ -6641,10 +6646,35 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             short_desc=str(r.get('typology') or r.get('home_pdf_subtitle') or r.get('short_description') or '')
             full_desc=str(r.get('full_description') or r.get('description_complete') or r.get('description') or '')
         else:
-            short_desc=str(product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
+            # La tabella riepilogativa deve usare la descrizione breve Excel (colonna I).
+            # Cerca anche per codice e modello se la scheda contenuto non e' stata associata.
+            brief_rec=product_rec
+            if not str(brief_rec.get('short_description') or '').strip():
+                for brief_key in (lookup_keys[3], lookup_keys[0], lookup_keys[1], lookup_keys[2]):
+                    candidate=content_records.get(brief_key) if brief_key else None
+                    if candidate and str(candidate.get('short_description') or '').strip():
+                        brief_rec=candidate
+                        break
+            short_desc=str(brief_rec.get('short_description') or r.get('short_description') or r.get('description') or '').strip()
             full_desc=str(product_rec.get('full_description') or product_rec.get('description_complete') or r.get('full_description') or r.get('description_complete') or r.get('description') or '')
         technical_details=str(r.get('technical_details') or '').strip()
-        story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
+        # Titolo della scheda in base alla categoria effettiva del prodotto.
+        _model_upper=model.upper()
+        _desc_upper=str(r.get('description') or '').upper()
+        _code=str(r.get('code') or '').strip()
+        if _code=='87512510' or 'TC3-7' in _model_upper or 'CENTRALIZZAT' in _desc_upper:
+            _section_title='CENTRALIZZATORE'
+        elif _code=='87002254' or 'FQZHN' in _model_upper or 'GIUNT' in _desc_upper or 'RACCORDO Y' in _desc_upper:
+            _section_title='GIUNTI'
+        elif _code=='90722311' or 'WDC3' in _model_upper or 'COMANDO' in _desc_upper or 'CONTROLLO REMOTO' in _desc_upper:
+            _section_title='COMANDI'
+        elif 'MSAN' in _model_upper or 'UNITÀ ESTERNA' in _desc_upper or 'UNITA ESTERNA' in _desc_upper:
+            _section_title='UNITÀ ESTERNA'
+        elif any(x in _model_upper for x in ('Q4AN','GWMN','IDU','MIF-')) or 'UNITÀ INTERNA' in _desc_upper or 'UNITA INTERNA' in _desc_upper:
+            _section_title='UNITÀ INTERNA'
+        else:
+            _section_title='ACCESSORI'
+        story.append(Paragraph(f'<font color="#0084bb"><b>{_section_title} {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
         story.append(Spacer(1,3*mm))
         # QR: se il database contiene l'URL verificato, rigenera un QR vettoriale nitido.
         qr_drawing=None
@@ -6722,7 +6752,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         if short_desc:
             right.extend([Spacer(1,1.5*mm),Paragraph(f'<b>TIPOLOGIA</b><br/>{short_desc}',ParagraphStyle('ptype',parent=styles['BodyText'],fontSize=8.5,leading=11,textColor=blue))])
         if full_desc:
-            right.extend([Spacer(1,2*mm),Paragraph(full_desc.replace('\n','<br/>'),ParagraphStyle('full',parent=styles['BodyText'],fontSize=8.5,leading=11))])
+            right.extend([Spacer(1,2*mm),Paragraph(full_desc.replace('\n','<br/>'),ParagraphStyle('full',parent=styles['BodyText'],fontSize=10,leading=13))])
         if technical_details:
             right.extend([Spacer(1,3*mm),Paragraph('<b>DATI TECNICI</b>',ParagraphStyle('techh',parent=styles['BodyText'],fontSize=9,leading=11,textColor=blue)),Spacer(1,1*mm),Paragraph(technical_details.replace(' | ','<br/>').replace('\n','<br/>'),ParagraphStyle('techv',parent=styles['BodyText'],fontSize=8,leading=10))])
         body=Table([[left,right]],colWidths=[58*mm,125*mm]); body.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2)])); story.append(body)
@@ -6980,11 +7010,6 @@ def user_offer_page(user):
         payload={"customer_name":customer_name,"customer_address":customer_address,"notes":notes,"discount1":discount1,"discount2":discount2,"discount3":discount3,"discount4":discount4,"discount5":discount5,"markup":markup,"total_discount":total_discount,"equivalent_discount":equivalent_discount,"transport":transport,"mif":mif,"rows":st.session_state.offer_cart}
         if st.button("Salva offerta",type="primary",key="save_offer"):
             oid=save_offer_data(user,reference,payload,st.session_state.get("editing_offer_id"),"Bozza"); st.session_state["editing_offer_id"]=oid; st.success("Offerta salvata.")
-        if st.session_state.get("admin_offer_completed"):
-            st.success("Offerta completata e salvata nell'archivio. Puoi scaricare il PDF prima di iniziare una nuova offerta.")
-            if st.button("Crea nuova offerta",type="primary",key="admin_new_offer_bottom"):
-                reset_admin_working_offer(username)
-                st.rerun()
         pdf=build_offer_pdf(customer_name,customer_address,reference,notes,st.session_state.offer_cart,discount1,discount2,transport,mif,discount3,discount4,discount5,markup)
         if pdf is None:
             st.error("Generazione PDF non disponibile: manca reportlab nell'ambiente Streamlit.")
@@ -7309,6 +7334,10 @@ div[data-testid="stDataEditor"] [aria-selected="true"],div[data-testid="stDataEd
             st.session_state["admin_offer_completed"]=True
             clear_admin_working_draft(username)
             st.success("Offerta completata e salvata. Usa 'Crea nuova offerta' per svuotare i campi.")
+        # Sempre visibile nella pagina Admin, anche dopo il salvataggio.
+        if st.button("Crea nuova offerta",type="secondary",key="admin_new_offer_bottom"):
+            reset_admin_working_offer(username)
+            st.rerun()
         pdf=build_offer_pdf(customer_name,customer_address,reference,notes,st.session_state.offer_cart,discount1,discount2,transport,mif,discount3,discount4,discount5,markup)
         if pdf is None:
             st.error("Generazione PDF non disponibile: manca reportlab nell'ambiente Streamlit.")
