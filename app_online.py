@@ -6572,7 +6572,10 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         elif _area=='VRF':
             short_desc=str(r.get('short_description') or r.get('description') or '')
         else:
-            short_desc=str(r.get('short_description') or '')
+            short_desc=str(r.get('short_description') or r.get('description') or '')
+        if _area=='VRF' and not str(r.get('short_description') or '').strip():
+            _accessory_labels={'88662346':'Griglia','90722311':'Comando a filo','87002254':'Giunto Y'}
+            short_desc=_accessory_labels.get(str(r.get('code','')).strip(),short_desc)
         data.append([f'{i:02d}',str(r['qty']),str(r['code']),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText']),Paragraph(str(av),styles['BodyText']),euro(net),Paragraph(f'<b>{euro(total)}</b>',styles['Normal'])])
     transport_value=goods*float(transport)/100; transport_value=max(50.0,transport_value) if float(transport)>0 else 0.0; grand=goods+transport_value+float(mif)
     _transport_row=None; _mif_row=None
@@ -6638,7 +6641,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             full_desc=str(r.get('full_description') or r.get('description_complete') or r.get('description') or '')
         else:
             short_desc=str(product_rec.get('short_description') or r.get('short_description') or r.get('description') or '')
-            full_desc=str(product_rec.get('full_description') or r.get('full_description') or r.get('description_complete') or r.get('description') or '')
+            full_desc=str(product_rec.get('full_description') or product_rec.get('description_complete') or r.get('full_description') or r.get('description_complete') or r.get('description') or '')
         technical_details=str(r.get('technical_details') or '').strip()
         story.append(Paragraph(f'<font color="#0084bb"><b>SCHEDA PRODOTTO {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
         story.append(Spacer(1,3*mm))
@@ -6945,6 +6948,11 @@ def user_offer_page(user):
         payload={"customer_name":customer_name,"customer_address":customer_address,"notes":notes,"discount1":discount1,"discount2":discount2,"discount3":discount3,"discount4":discount4,"discount5":discount5,"markup":markup,"total_discount":total_discount,"equivalent_discount":equivalent_discount,"transport":transport,"mif":mif,"rows":st.session_state.offer_cart}
         if st.button("Salva offerta",type="primary",key="save_offer"):
             oid=save_offer_data(user,reference,payload,st.session_state.get("editing_offer_id"),"Bozza"); st.session_state["editing_offer_id"]=oid; st.success("Offerta salvata.")
+        if st.session_state.get("admin_offer_completed"):
+            st.success("Offerta completata e salvata nell'archivio. Puoi scaricare il PDF prima di iniziare una nuova offerta.")
+            if st.button("Crea nuova offerta",type="primary",key="admin_new_offer_bottom"):
+                reset_admin_working_offer(username)
+                st.rerun()
         pdf=build_offer_pdf(customer_name,customer_address,reference,notes,st.session_state.offer_cart,discount1,discount2,transport,mif,discount3,discount4,discount5,markup)
         if pdf is None:
             st.error("Generazione PDF non disponibile: manca reportlab nell'ambiente Streamlit.")
@@ -7040,7 +7048,7 @@ def reset_admin_working_offer(username):
             "offer_qty","offer_cart","editing_offer_id","editing_offer_data",
             "offer_discount1","offer_discount2","offer_discount3","offer_discount4",
             "offer_discount5","offer_markup","offer_transport","offer_mif",
-            "offer_product","offer_editor","offer_import_file",
+            "offer_product","offer_editor","offer_import_file","offer_excel_upload",
             "offer_free_code","offer_free_desc","offer_free_qty","offer_free_price"):
             del st.session_state[k]
     st.session_state["offer_cart"]=[]
@@ -7060,11 +7068,6 @@ def admin_offer_page(user):
                     st.session_state[k]=v
         st.session_state["admin_working_loaded"]=True
     st.title("Crea offerta")
-    if st.session_state.get("admin_offer_completed"):
-        st.success("Offerta completata e salvata nell'archivio. Puoi scaricare il PDF oppure iniziare una nuova offerta.")
-        if st.button("Crea nuova offerta",type="primary",key="admin_new_offer"):
-            reset_admin_working_offer(username)
-            st.rerun()
     st.caption("Seleziona i prodotti, applica gli sconti e genera il PDF con i soli prezzi netti.")
     try: df=parse_offer_price_list(current_price_list_bytes())
     except Exception as exc: st.error(f"Listino prodotti non disponibile: {exc}"); st.stop()
