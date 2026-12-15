@@ -6788,7 +6788,7 @@ def ensure_offer_store():
         session.execute(text("""CREATE TABLE IF NOT EXISTS saved_offers(id SERIAL PRIMARY KEY,customer_code TEXT NOT NULL,created_by TEXT NOT NULL,reference TEXT NOT NULL,payload_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'Bozza',created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")); session.commit()
 
 def save_offer_data(offer_owner,reference,payload,offer_id=None,status='Bozza'):
-    ensure_offer_store(); code=str(user.get('customer_code','')).strip().upper(); username=str(user.get('username',''))
+    ensure_offer_store(); code=str(offer_owner.get('customer_code','')).strip().upper(); username=str(offer_owner.get('username',''))
     with db_connection().session as session:
         if offer_id:
             session.execute(text("UPDATE saved_offers SET reference=:r,payload_json=:p,status=:s,updated_at=CURRENT_TIMESTAMP WHERE id=:id AND customer_code=:c"),{'r':reference,'p':json.dumps(payload,ensure_ascii=False),'s':status,'id':offer_id,'c':code}); oid=offer_id
@@ -6846,7 +6846,7 @@ def admin_offers_archive_page(user):
     st.write(f'**Stato:** {rec.get("status","")}')
     st.dataframe(light_table(pd.DataFrame(payload.get("rows",[]) or [])),use_container_width=True,hide_index=True)
     if st.button("Apri e modifica",type="primary",key="admin_archive_edit"):
-        st.session_state["editing_offer_id"]=int(oid); st.session_state["offer_cart"]=payload.get("rows",[]) or []; st.session_state["editing_offer_data"]=payload; st.session_state["sidebar_selected_page"]="Crea offerta Admin"; st.rerun()
+        st.session_state["admin_offer_completed"]=False; st.session_state["editing_offer_id"]=int(oid); st.session_state["offer_cart"]=payload.get("rows",[]) or []; st.session_state["editing_offer_data"]=payload; st.session_state["sidebar_selected_page"]="Crea offerta Admin"; st.rerun()
 
 def offer_customer_identity(user):
     code=str(user.get("customer_code","") or "").strip().upper()
@@ -6862,7 +6862,20 @@ def offer_customer_identity(user):
 def user_offer_page(user):
     if user.get("role")!="availability_only":
         st.error("Sezione disponibile soltanto negli accessi USER."); st.stop()
+    username=str(user.get("username") or "admin")
+    if not st.session_state.get("admin_working_loaded"):
+        if not st.session_state.get("editing_offer_id"):
+            previous=read_admin_working_draft(username)
+            for k,v in previous.items():
+                if k not in st.session_state:
+                    st.session_state[k]=v
+        st.session_state["admin_working_loaded"]=True
     st.title("Crea offerta")
+    if st.session_state.get("admin_offer_completed"):
+        st.success("Offerta completata e salvata nell'archivio. Puoi scaricare il PDF oppure iniziare una nuova offerta.")
+        if st.button("Crea nuova offerta",type="primary",key="admin_new_offer"):
+            reset_admin_working_offer(username)
+            st.rerun()
     st.caption("Seleziona i prodotti, applica gli sconti e genera il PDF con i soli prezzi netti.")
     try: df=parse_offer_price_list(current_price_list_bytes())
     except Exception as exc: st.error(f"Listino prodotti non disponibile: {exc}"); st.stop()
@@ -6987,6 +7000,66 @@ def update_admin_offer_client(client_id,data):
             name=:name,unique_code=:unique_code,address=:address,cap_city=:cap_city,
             phone=:phone,mobile=:mobile,vat=:vat,email=:email WHERE id=:id"""),params)
         session.commit()
+
+# V156: bozza di lavoro Admin indipendente dall'archivio offerte completate.
+def ensure_admin_working_draft():
+    with db_connection().session as session:
+        session.execute(text("""CREATE TABLE IF NOT EXISTS admin_offer_working_drafts
+            (username TEXT PRIMARY KEY, state_json TEXT NOT NULL,
+             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
+        session.commit()
+
+def read_admin_working_draft(username):
+    ensure_admin_working_draft()
+    with db_connection().session as session:
+        raw=session.execute(text("SELECT state_json FROM admin_offer_working_drafts WHERE username=:u"),{"u":username}).scalar()
+    try: return json.loads(raw) if raw else {}
+    except (ValueError, TypeError): return {}
+
+def write_admin_working_draft(username, state):
+    ensure_admin_working_draft()
+    with db_connection().session as session:
+        session.execute(text("""INSERT INTO admin_offer_working_drafts(username,state_json)
+            VALUES(:u,:p) ON CONFLICT(username) DO UPDATE SET
+            state_json=EXCLUDED.state_json, updated_at=CURRENT_TIMESTAMP"""),
+            {"u":username,"p":json.dumps(state,ensure_ascii=False,default=str)})
+        session.commit()
+
+def clear_admin_working_draft(username):
+    ensure_admin_working_draft()
+    with db_connection().session as session:
+        session.execute(text("DELETE FROM admin_offer_working_drafts WHERE username=:u"),{"u":username})
+        session.commit()
+
+def admin_working_snapshot():
+    # Solo campi della pagina Admin: non toccare le offerte cliente.
+    keys=("admin_offer_customer_id","admin_offer_reference","offer_search",
+          "offer_notes","offer_qty","offer_cart","editing_offer_id",
+          "editing_offer_data","offer_discount1","offer_discount2",
+          "offer_discount3","offer_discount4","offer_discount5",
+          "offer_markup","offer_transport","offer_mif",
+          "offer_free_code","offer_free_desc","offer_free_qty","offer_free_price")
+    data={k:st.session_state[k] for k in keys if k in st.session_state}
+    for k in list(st.session_state.keys()):
+        if str(k).startswith(("admin_offer_name_","admin_offer_address_")):
+            data[k]=st.session_state[k]
+    return data
+
+def reset_admin_working_offer(username):
+    clear_admin_working_draft(username)
+    for k in list(st.session_state.keys()):
+        if str(k).startswith(("admin_offer_name_","admin_offer_address_")) or k in (
+            "admin_offer_customer_id","admin_offer_reference","offer_search","offer_notes",
+            "offer_qty","offer_cart","editing_offer_id","editing_offer_data",
+            "offer_discount1","offer_discount2","offer_discount3","offer_discount4",
+            "offer_discount5","offer_markup","offer_transport","offer_mif",
+            "offer_product","offer_editor","offer_import_file",
+            "offer_free_code","offer_free_desc","offer_free_qty","offer_free_price"):
+            del st.session_state[k]
+    st.session_state["offer_cart"]=[]
+    st.session_state["admin_working_loaded"]=True
+    st.session_state["admin_offer_completed"]=False
+    st.session_state.pop("admin_working_last_snapshot",None)
 
 def admin_offer_page(user):
     if user.get("role")!="admin":
@@ -7189,13 +7262,27 @@ div[data-testid="stDataEditor"] [aria-selected="true"],div[data-testid="stDataEd
         if save_draft_col.button("Salva come bozza",key="save_offer_draft"):
             oid=save_offer_data(offer_owner,reference,payload,st.session_state.get("editing_offer_id"),"Bozza"); st.session_state["editing_offer_id"]=oid; st.success("Bozza salvata.")
         if save_done_col.button("Salva offerta completata",type="primary",key="save_offer_completed"):
-            oid=save_offer_data(offer_owner,reference,payload,st.session_state.get("editing_offer_id"),"Completata"); st.session_state["editing_offer_id"]=oid; st.success("Offerta completata e salvata.")
+            oid=save_offer_data(offer_owner,reference,payload,st.session_state.get("editing_offer_id"),"Completata")
+            st.session_state["editing_offer_id"]=oid
+            st.session_state["admin_offer_completed"]=True
+            clear_admin_working_draft(username)
+            st.success("Offerta completata e salvata. Usa 'Crea nuova offerta' per svuotare i campi.")
         pdf=build_offer_pdf(customer_name,customer_address,reference,notes,st.session_state.offer_cart,discount1,discount2,transport,mif,discount3,discount4,discount5,markup)
         if pdf is None:
             st.error("Generazione PDF non disponibile: manca reportlab nell'ambiente Streamlit.")
         else:
             st.download_button("Genera e scarica PDF stampabile",data=pdf,file_name=f"{reference or 'offerta'}.pdf",mime="application/pdf",type="primary",key="offer_pdf")
     else: st.info("Aggiungi almeno un prodotto per creare l'offerta.")
+    if not st.session_state.get("admin_offer_completed"):
+        try:
+            snapshot=admin_working_snapshot()
+            fingerprint=json.dumps(snapshot,sort_keys=True,ensure_ascii=False,default=str)
+            if fingerprint!=st.session_state.get("admin_working_last_snapshot"):
+                write_admin_working_draft(username,snapshot)
+                st.session_state["admin_working_last_snapshot"]=fingerprint
+            st.caption("Bozza di lavoro conservata automaticamente. Puoi uscire e riprendere la compilazione.")
+        except Exception as exc:
+            st.warning(f"Salvataggio automatico non riuscito: {exc}")
 
 # ================== FINE LISTINI E MODULO OFFERTE USER ==================
 
