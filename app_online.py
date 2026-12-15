@@ -7155,18 +7155,25 @@ def admin_offer_page(user):
                 imported=read_offer_import_file(upload)
                 normalized={str(c).strip().lower():c for c in imported.columns}
                 code_col=next((normalized[k] for k in normalized if k in {"codice","codart","code","articolo"}),None)
-                desc_col=next((normalized[k] for k in normalized if k in {"descrizione","description","sigla","modello","model","prodotto"}),None)
-                qty_col=next((normalized[k] for k in normalized if k in {"quantità","quantita","qty","qta"}),None)
+                desc_col=next((normalized[k] for k in ("model","modello","sigla","prodotto","descrizione","description") if k in normalized),None)
+                qty_col=next((normalized[k] for k in normalized if k in {"quantità","quantita","qty","qta","quantity","quantities"}),None)
                 if code_col is None and desc_col is None: raise ValueError("Serve almeno una colonna Codice oppure Descrizione/Sigla.")
                 catalog=df.copy(); catalog["_code"]=catalog["CodArt"].map(normalize_product_text); catalog["_desc"]=catalog["SearchKey"]
                 added=0; missing=[]; ambiguous=[]
                 for _,ir in imported.iterrows():
                     code=normalize_product_text(ir.get(code_col,"") if code_col else "")
                     desc=normalize_product_text(ir.get(desc_col,"") if desc_col else "")
-                    qty=max(1,int(float(ir.get(qty_col,1) or 1))) if qty_col else 1
+                    raw_qty=ir.get(qty_col,1) if qty_col else 1
+                    if pd.isna(raw_qty) or str(raw_qty).strip()=="": raw_qty=1
+                    qty=int(float(str(raw_qty).replace(",",".")))
+                    if qty<1: continue
                     matches=catalog[catalog["_code"]==code] if code and code!="NAN" else catalog.iloc[0:0]
                     if matches.empty and desc and desc!="nan":
-                        matches=catalog[catalog["_desc"].str.contains(desc,na=False,regex=False)]
+                        # MaterialList: la sigla MODEL identifica il prodotto, non DESCRIPTION.
+                        model_col=catalog["Modello"].fillna("").map(normalize_product_text) if "Modello" in catalog else pd.Series("",index=catalog.index)
+                        matches=catalog[model_col==desc]
+                        if matches.empty:
+                            matches=catalog[catalog["_desc"].str.contains(desc,na=False,regex=False)]
                     label=code or desc
                     if len(matches)==1:
                         row=matches.iloc[0]; st.session_state.offer_cart.append(enrich_offer_item_home({"code":str(row["CodArt"]),"description":str(row["DesArt1"]),"model":str(row.get("Modello","")),"price":float(row["PrezzoListino"]),"qty":qty})); added+=1
