@@ -16,7 +16,6 @@ from datetime import datetime
 import pandas as pd
 import plotly.graph_objects as go
 import os
-# V154: velocizza il portale con cache mirata del database tecnico HOME, degli abbinamenti e della disponibilita.
 # V153: migliora abbinamento dati tecnici HOME per codice, sigla normalizzata, famiglia e grandezza.
 # V152: aggiunge Archivio offerte nel menu Admin con elenco e riapertura delle offerte salvate.
 # V151: estende orizzontalmente le righe riepilogo trasporto, MIF e totale netto nel PDF.
@@ -6260,7 +6259,6 @@ def parse_home_technical_database(content):
         "matrices": matrices.values.tolist(),
     }
 
-@st.cache_data(show_spinner=False, ttl=900, max_entries=2000)
 def home_technical_offer_data(code, description="", model=""):
     """Abbina HOME prima per codice/sigla prodotto, poi per famiglia e grandezza."""
     try:
@@ -6392,7 +6390,6 @@ def enrich_offer_item_home(item):
             if sample: item["technical_details"]=" | ".join(sample)
     return item
 
-@st.cache_data(show_spinner=False, ttl=900, max_entries=2)
 def load_home_technical_database():
     asset=load_catalog_asset("home_technical_xlsx")
     if not asset:
@@ -6748,7 +6745,6 @@ def read_offer_import_file(upload):
                 return pd.read_excel(io.BytesIO(raw),sheet_name=sheet,header=int(idx),engine="openpyxl")
     raise ValueError("Nessun foglio con intestazioni Model/Modello/Codice trovato.")
 
-@st.cache_data(show_spinner=False, ttl=60, max_entries=2)
 def offer_availability_map():
     try: records,_=load_availability_data()
     except Exception: return {}
@@ -6937,8 +6933,8 @@ def user_offer_page(user):
         st.caption("* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.")
         total_listino=float(view["Totale listino"].sum())
         goods_net=float(view["Totale netto"].sum()); transport_value=goods_net*float(transport)/100.0; transport_value=max(50.0,transport_value) if float(transport)>0 else 0.0; grand=goods_net+transport_value+float(mif)
-        m0,m1,m2,m3=st.columns(4)
-        m0.metric("Listino totale",euro(total_listino)); m1.metric("Totale prodotti netto",euro(goods_net)); m2.metric(f"Trasporto {float(transport):.2f}% + MIF".replace(".",","),euro(transport_value+float(mif))); m3.metric("Totale offerta",euro(grand))
+        m0,m1,m2,mif_col,m3=st.columns(5)
+        m0.metric("Listino totale",euro(total_listino)); m1.metric("Totale prodotti netto",euro(goods_net)); m2.metric(f"Trasporto {float(transport):.2f}%".replace(".",","),euro(transport_value)); mif_col.metric("Quota MIF",euro(float(mif))); m3.metric("Totale offerta",euro(grand))
         remove=st.selectbox("Rimuovi una riga",range(len(st.session_state.offer_cart)),format_func=lambda i:f"{st.session_state.offer_cart[i]['code']} - {st.session_state.offer_cart[i]['description']}",key="offer_remove_select")
         a,b=st.columns(2)
         if a.button("Rimuovi riga",key="offer_remove"):
@@ -7168,8 +7164,8 @@ div[data-testid="stDataEditor"] [aria-selected="true"],div[data-testid="stDataEd
         st.caption("* Disponibilità indicativa, sempre da verificare e confermare da parte dell’Agenzia.")
         total_listino=float(view["Totale listino"].sum())
         goods_net=float(view["Totale netto"].sum()); transport_value=goods_net*float(transport)/100.0; transport_value=max(50.0,transport_value) if float(transport)>0 else 0.0; grand=goods_net+transport_value+float(mif)
-        m0,m1,m2,m3=st.columns(4)
-        m0.metric("Listino totale",euro(total_listino)); m1.metric("Totale prodotti netto",euro(goods_net)); m2.metric(f"Trasporto {float(transport):.2f}% + MIF".replace(".",","),euro(transport_value+float(mif))); m3.metric("Totale offerta",euro(grand))
+        m0,m1,m2,mif_col,m3=st.columns(5)
+        m0.metric("Listino totale",euro(total_listino)); m1.metric("Totale prodotti netto",euro(goods_net)); m2.metric(f"Trasporto {float(transport):.2f}%".replace(".",","),euro(transport_value)); mif_col.metric("Quota MIF",euro(float(mif))); m3.metric("Totale offerta",euro(grand))
         # V120: visualizzazione dati tecnici HOME, separata dalla tabella economica.
         home_rows=[]
         for item in st.session_state.offer_cart:
