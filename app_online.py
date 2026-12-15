@@ -6528,7 +6528,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         from reportlab.graphics.barcode.qr import QrCodeWidget
     except ModuleNotFoundError: return None
     buf=io.BytesIO(); styles=getSampleStyleSheet(); blue=colors.HexColor('#0084bb'); pale=colors.HexColor('#cceaf6')
-    doc=SimpleDocTemplate(buf,pagesize=A4,rightMargin=12*mm,leftMargin=12*mm,topMargin=10*mm,bottomMargin=12*mm)
+    doc=SimpleDocTemplate(buf,pagesize=A4,rightMargin=12*mm,leftMargin=12*mm,topMargin=10*mm,bottomMargin=20*mm)
     story=[]
     # COVER
     logo=app_asset('logo_md.png')
@@ -6635,6 +6635,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             if family_rec.get("qr_url"): product_rec["qr_url"]=family_rec["qr_url"]
             product_rec["media_family"]=family_rec.get("family","")
         story.append(PageBreak())
+        story.append(Spacer(1,15*mm))
         model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or '')
         if product_area in ('HOME','SPLIT'):
             short_desc=str(r.get('typology') or r.get('home_pdf_subtitle') or r.get('short_description') or '')
@@ -6729,7 +6730,38 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         footer=Table([['Q.TÀ','CODICE','MODELLO','DESCRIZIONE SINTETICA'],[str(r.get('qty',1)),str(r.get('code','')),Paragraph(model,styles['BodyText']),Paragraph(short_desc,styles['BodyText'])]],colWidths=[15*mm,30*mm,43*mm,95*mm])
         footer.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),pale),('FONTNAME',(0,0),(-1,0),'Helvetica-Bold'),('GRID',(0,0),(-1,-1),.5,colors.grey),('VALIGN',(0,0),(-1,-1),'TOP'),('ALIGN',(0,0),(1,-1),'CENTER')]))
         story.append(footer)
-    doc.build(story); return buf.getvalue()
+    # Intestazione e pie' di pagina persistenti, senza cambiare le tabelle.
+    def offer_page_chrome(canvas, document):
+        canvas.saveState()
+        w,h=A4; page=document.page
+        # Le prime due pagine hanno gia' i loghi nell'impaginazione originale.
+        if page>=3:
+            for path,x,y,width,height,label in (
+                (clivet_path,13*mm,h-18*mm,48*mm,12*mm,'CLIVET'),
+                (mbt_path,w-61*mm,h-17*mm,48*mm,10*mm,'MBT Climate')):
+                if os.path.exists(path):
+                    try: canvas.drawImage(path,x,y,width,height,preserveAspectRatio=True,mask='auto')
+                    except Exception: canvas.setFont('Helvetica-Bold',10);canvas.drawString(x,y+4*mm,label)
+                else:
+                    canvas.setFont('Helvetica-Bold',10);canvas.drawString(x,y+4*mm,label)
+        canvas.setStrokeColor(colors.HexColor('#b8dce9'))
+        canvas.setLineWidth(.45)
+        canvas.line(12*mm,17*mm,w-12*mm,17*mm)
+        if os.path.exists(logo):
+            try: canvas.drawImage(logo,13*mm,5*mm,width=31*mm,height=10*mm,preserveAspectRatio=True,mask='auto')
+            except Exception: pass
+        else:
+            canvas.setFont('Helvetica-Bold',8);canvas.drawString(13*mm,10*mm,'MD Rappresentanze')
+        canvas.setFillColor(colors.HexColor('#475569'))
+        canvas.setFont('Helvetica',7)
+        ref=str(reference or 'Offerta').replace('\n',' ').strip()
+        # Evita che riferimenti lunghi invadano il numero pagina.
+        maxwidth=105*mm
+        while ref and canvas.stringWidth(ref,'Helvetica',7)>maxwidth: ref=ref[:-1]
+        canvas.drawCentredString(w/2,10*mm,ref)
+        canvas.drawRightString(w-13*mm,10*mm,f'Pag. {page}')
+        canvas.restoreState()
+    doc.build(story,onFirstPage=offer_page_chrome,onLaterPages=offer_page_chrome); return buf.getvalue()
 
 def next_offer_reference():
     ensure_offer_store()
