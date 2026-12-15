@@ -6862,20 +6862,7 @@ def offer_customer_identity(user):
 def user_offer_page(user):
     if user.get("role")!="availability_only":
         st.error("Sezione disponibile soltanto negli accessi USER."); st.stop()
-    username=str(user.get("username") or "admin")
-    if not st.session_state.get("admin_working_loaded"):
-        if not st.session_state.get("editing_offer_id"):
-            previous=read_admin_working_draft(username)
-            for k,v in previous.items():
-                if k not in st.session_state:
-                    st.session_state[k]=v
-        st.session_state["admin_working_loaded"]=True
     st.title("Crea offerta")
-    if st.session_state.get("admin_offer_completed"):
-        st.success("Offerta completata e salvata nell'archivio. Puoi scaricare il PDF oppure iniziare una nuova offerta.")
-        if st.button("Crea nuova offerta",type="primary",key="admin_new_offer"):
-            reset_admin_working_offer(username)
-            st.rerun()
     st.caption("Seleziona i prodotti, applica gli sconti e genera il PDF con i soli prezzi netti.")
     try: df=parse_offer_price_list(current_price_list_bytes())
     except Exception as exc: st.error(f"Listino prodotti non disponibile: {exc}"); st.stop()
@@ -7064,7 +7051,20 @@ def reset_admin_working_offer(username):
 def admin_offer_page(user):
     if user.get("role")!="admin":
         st.error("Sezione riservata all'amministratore."); st.stop()
+    username=str(user.get("username") or "admin")
+    if not st.session_state.get("admin_working_loaded"):
+        if not st.session_state.get("editing_offer_id"):
+            previous=read_admin_working_draft(username)
+            for k,v in previous.items():
+                if k not in st.session_state:
+                    st.session_state[k]=v
+        st.session_state["admin_working_loaded"]=True
     st.title("Crea offerta")
+    if st.session_state.get("admin_offer_completed"):
+        st.success("Offerta completata e salvata nell'archivio. Puoi scaricare il PDF oppure iniziare una nuova offerta.")
+        if st.button("Crea nuova offerta",type="primary",key="admin_new_offer"):
+            reset_admin_working_offer(username)
+            st.rerun()
     st.caption("Seleziona i prodotti, applica gli sconti e genera il PDF con i soli prezzi netti.")
     try: df=parse_offer_price_list(current_price_list_bytes())
     except Exception as exc: st.error(f"Listino prodotti non disponibile: {exc}"); st.stop()
