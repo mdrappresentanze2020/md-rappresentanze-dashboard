@@ -6528,7 +6528,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         from reportlab.graphics.barcode.qr import QrCodeWidget
     except ModuleNotFoundError: return None
     buf=io.BytesIO(); styles=getSampleStyleSheet(); blue=colors.HexColor('#0084bb'); pale=colors.HexColor('#cceaf6')
-    doc=SimpleDocTemplate(buf,pagesize=A4,rightMargin=12*mm,leftMargin=12*mm,topMargin=10*mm,bottomMargin=20*mm)
+    doc=SimpleDocTemplate(buf,pagesize=A4,rightMargin=12*mm,leftMargin=12*mm,topMargin=24*mm,bottomMargin=20*mm)
     story=[]
     # COVER
     logo=app_asset('logo_md.png')
@@ -6640,7 +6640,6 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
             if family_rec.get("qr_url"): product_rec["qr_url"]=family_rec["qr_url"]
             product_rec["media_family"]=family_rec.get("family","")
         story.append(PageBreak())
-        story.append(Spacer(1,15*mm))
         model=str(product_rec.get('model') or r.get('model') or PRODUCT_MODEL_MAP.get(str(r.get('code','')).strip(),'') or '')
         if product_area in ('HOME','SPLIT'):
             short_desc=str(r.get('typology') or r.get('home_pdf_subtitle') or r.get('short_description') or '')
@@ -6662,16 +6661,18 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         _model_upper=model.upper()
         _desc_upper=str(r.get('description') or '').upper()
         _code=str(r.get('code') or '').strip()
-        if _code=='87512510' or 'TC3-7' in _model_upper or 'CENTRALIZZAT' in _desc_upper:
-            _section_title='CENTRALIZZATORE'
-        elif _code=='87002254' or 'FQZHN' in _model_upper or 'GIUNT' in _desc_upper or 'RACCORDO Y' in _desc_upper:
-            _section_title='GIUNTI'
-        elif _code=='90722311' or 'WDC3' in _model_upper or 'COMANDO' in _desc_upper or 'CONTROLLO REMOTO' in _desc_upper:
-            _section_title='COMANDI'
-        elif 'MSAN' in _model_upper or 'UNITÀ ESTERNA' in _desc_upper or 'UNITA ESTERNA' in _desc_upper:
+        # Prima identifica il tipo dal modello/codice: la parola "comando"
+        # nelle descrizioni delle unita' interne NON deve classificarle come comandi.
+        if _model_upper.startswith(('MSAN', 'MAV', 'MV6', 'MV8')) or 'UNITÀ ESTERNA' in _desc_upper or 'UNITA ESTERNA' in _desc_upper:
             _section_title='UNITÀ ESTERNA'
-        elif any(x in _model_upper for x in ('Q4AN','GWMN','IDU','MIF-')) or 'UNITÀ INTERNA' in _desc_upper or 'UNITA INTERNA' in _desc_upper:
+        elif _model_upper.startswith(('Q4AN', 'GWMN', 'IDU', 'MIF-', 'Q2AN', 'DLMN', 'D4AN')) or 'UNITÀ INTERNA' in _desc_upper or 'UNITA INTERNA' in _desc_upper:
             _section_title='UNITÀ INTERNA'
+        elif _code=='87512510' or _model_upper.startswith('TC3-') or 'CENTRALIZZAT' in _desc_upper:
+            _section_title='CENTRALIZZATORE'
+        elif _code=='87002254' or _model_upper.startswith(('FQZHN', 'FQZHN')) or 'GIUNT' in _desc_upper or 'RACCORDO Y' in _desc_upper:
+            _section_title='GIUNTI'
+        elif _code=='90722311' or _model_upper.startswith(('WDC3', 'RM12', 'KJR')) or 'CONTROLLO REMOTO CABLATO' in _desc_upper:
+            _section_title='COMANDI'
         else:
             _section_title='ACCESSORI'
         story.append(Paragraph(f'<font color="#0084bb"><b>{_section_title} {i:02d}</b></font>',ParagraphStyle('cardnum',parent=styles['Heading1'],fontSize=18,leading=22)))
@@ -6778,7 +6779,7 @@ def build_offer_pdf(customer_name, customer_address, reference, notes, rows, dis
         canvas.setLineWidth(.45)
         canvas.line(12*mm,17*mm,w-12*mm,17*mm)
         if os.path.exists(logo):
-            try: canvas.drawImage(logo,13*mm,5*mm,width=31*mm,height=10*mm,preserveAspectRatio=True,mask='auto')
+            try: canvas.drawImage(logo,13*mm,2*mm,width=46*mm,height=14*mm,preserveAspectRatio=True,mask='auto')
             except Exception: pass
         else:
             canvas.setFont('Helvetica-Bold',8);canvas.drawString(13*mm,10*mm,'MD Rappresentanze')
