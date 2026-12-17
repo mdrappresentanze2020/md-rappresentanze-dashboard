@@ -5640,8 +5640,14 @@ def agreement_order_rows(choice, code):
         for product_code,label,_,price in products:
             item=saved.get(product_code,{})
             qty=int(item.get('qty',0) or 0)
-            net=float(item.get('promo_price') or price or 0)
-            rows.append({'Prodotto':label,'Quantità':qty,'Valore / prezzo':euro(net),'Totale':euro(net*qty)})
+            # Prezzo netto di fornitura già salvato nell'Addendum:
+            # non sottrarre omaggi in natura, premi Q1 o premi annuali.
+            net=float(item['promo_price']) if item.get('promo_price') is not None else float(price or 0)
+            original_list=float(item.get('list_price') or price or 0)
+            discount=(1-net/original_list)*100 if original_list>0 else None
+            rows.append({'Prodotto':label,'Quantità':qty,'Valore / prezzo':euro(net),
+                'Totale':euro(net*qty),
+                'Sconto':f'{discount:.2f}%' if discount is not None else 'n.d.'})
     elif choice=='Super Pre Split e Aqua F':
         saved=load_superpre_values(code)
         for family in ('SPLIT','AQUA_F'):
@@ -5947,6 +5953,18 @@ def addendum_order_overview_page(user):
                 if st.form_submit_button('Salva prodotto aggiuntivo',use_container_width=True):
                     save_addendum_extra_product(code,product_code,int(qty))
                     st.rerun()
+    # Sconto in natura: ripartisce il valore degli omaggi automatici sui pezzi
+    # della stessa famiglia, senza considerare premi annuali o trimestrali.
+    bonus_saved=load_addendum_bonus(code)
+    saved_promo=load_addendum_orders(code)
+    promo_products=addendum_products()
+    gift_shares={}
+    for family,prefix in [('EDGE_F','EDGE_F_'),('AQUA_F','AQUA_F_')]:
+        family_codes=[p[0] for p in promo_products if p[0].startswith(prefix)]
+        family_qty=sum(int(saved_promo.get(k,{}).get('qty',0) or 0) for k in family_codes)
+        gift_info=bonus_saved.get(family,{})
+        gift_value=float(gift_info.get('qty',0) or 0)*float(gift_info.get('net',0) or 0)
+        gift_shares[family]=gift_value/family_qty if family_qty else 0.0
     all_rows=[]
     for choice in ('Promo EDGE e AQUA','EDGE EVO 2.0','NATIVE 2','Sconto Bilico 2027'):
         try:
@@ -5955,17 +5973,47 @@ def addendum_order_overview_page(user):
             st.warning(f'Dati {choice} non disponibili: {exc}')
             entries=[]
         for row in entries:
+            if choice=='Promo EDGE e AQUA':
+                label=str(row.get('Prodotto',''))
+                family='EDGE_F' if label.startswith('EDGE F') else ('AQUA_F' if label.startswith('AQUA F') else None)
+                if family:
+                    qty=int(row.get('Quantità',0) or 0)
+                    # Il prezzo base dell'Addendum è già al netto degli sconti commerciali.
+                    # La sola quota omaggio in natura viene sottratta per il riepilogo.
+                    from decimal import Decimal
+                    raw=str(row.get('Valore / prezzo','')).replace('€','').replace(' ','').replace('.','').replace(',','.')
+                    base_net=float(Decimal(raw))
+                    net=max(base_net-gift_shares.get(family,0.0),0.0)
+                    row={**row,'Valore / prezzo':euro(net),'Totale':euro(net*qty)}
             all_rows.append({'Accordo':choice,**row})
     for product_code,qty in extra.items():
         if qty<=0:continue
         product=catalog.get(product_code,{})
         price=float(product.get('list_price') or 0)
         all_rows.append({'Accordo':'HOME / SPLIT aggiuntivi','Prodotto':f"{product.get('model') or product.get('description') or product_code} · {product_code}",
-            'Quantità':qty,'Valore / prezzo':euro(price),'Totale':euro(price*qty)})
+            'Quantità':qty,'Valore / prezzo':euro(price),'Totale':euro(price*qty),'Sconto':'0,00% (listino)'})
     if not all_rows:
         st.info('Non ci sono ancora quantità valorizzate. Puoi aggiungere un prodotto HOME / SPLIT dal menu sopra.')
     else:
-        st.dataframe(pd.DataFrame(all_rows)[['Accordo','Prodotto','Quantità','Valore / prezzo','Totale']],hide_index=True,use_container_width=True)
+        overview_df=pd.DataFrame(all_rows)
+        for column in ('Sconto',):
+            if column not in overview_df.columns:overview_df[column]='n.d.'
+        overview_df['Sconto']=overview_df['Sconto'].fillna('n.d.')
+        overview_df=overview_df[['Accordo','Prodotto','Quantità','Sconto','Valore / prezzo','Totale']]
+        styled_overview=(overview_df.style
+            .set_properties(**{'background-color':'#ffffff','color':'#172b3a','border-color':'#d5e6ef'})
+            .set_table_styles([{'selector':'th','props':[('background-color','#e1f2fb'),
+                               ('color','#173b50'),('font-weight','bold')]}]))
+        # Tabella HTML con colori espliciti: evita il tema grigio/scuro di st.dataframe.
+        st.markdown("""<style>
+        .addendum-overview {overflow-x:auto;border:1px solid #c9dce7;border-radius:9px;background:#fff;}
+        .addendum-overview table {border-collapse:collapse;width:100%;background:#fff;color:#173247;font-size:14px;}
+        .addendum-overview th {background:#e2f3fb!important;color:#163b50!important;text-align:left;padding:10px;border-bottom:1px solid #c9dce7;}
+        .addendum-overview td {background:#fff!important;color:#173247!important;padding:9px 10px;border-bottom:1px solid #e2edf2;}
+        .addendum-overview tr:nth-child(even) td {background:#f4faff!important;}
+        </style>""",unsafe_allow_html=True)
+        st.markdown('<div class="addendum-overview">'+overview_df.to_html(index=False,escape=True,border=0)+'</div>',unsafe_allow_html=True)
+    st.caption('Prezzi: sconto commerciale originario più eventuale beneficio in natura. Premi Q1 e annuali esclusi. Lo sconto indicato è quello commerciale prima degli omaggi.')
     pdf_rows=[{'Prodotto':f"{r['Accordo']} | {r['Prodotto']}",**{k:v for k,v in r.items() if k!='Prodotto'}} for r in all_rows]
     try:
         pdf=build_agreement_print_pdf(name,code,'Riepilogo ordine Addendum',pdf_rows)
