@@ -5930,6 +5930,64 @@ def cached_addendum_home_catalog():
     return load_order_price_list('HOME / SPLIT')
 
 
+def ensure_order_overview_adjustments():
+    def op(connection):
+        with connection.session as session:
+            session.execute(text("""CREATE TABLE IF NOT EXISTS order_overview_adjustments (
+                customer_code TEXT NOT NULL, row_key TEXT NOT NULL,
+                discount_pct NUMERIC, PRIMARY KEY(customer_code,row_key))"""))
+            session.commit()
+    run_db_with_retry(op)
+
+
+def load_order_overview_adjustments(code):
+    ensure_order_overview_adjustments()
+    def op(connection):
+        with connection.session as session:
+            result=session.execute(text('SELECT row_key,discount_pct FROM order_overview_adjustments WHERE customer_code=:code'),{'code':code}).mappings().all()
+            return {r['row_key']:float(r['discount_pct']) for r in result if r['discount_pct'] is not None}
+    return run_db_with_retry(op)
+
+
+def save_order_overview_adjustment(code,row_key,discount):
+    ensure_order_overview_adjustments()
+    def op(connection):
+        with connection.session as session:
+            session.execute(text("""INSERT INTO order_overview_adjustments(customer_code,row_key,discount_pct)
+                VALUES(:code,:key,:discount) ON CONFLICT(customer_code,row_key)
+                DO UPDATE SET discount_pct=EXCLUDED.discount_pct"""),{'code':code,'key':row_key,'discount':discount})
+            session.commit()
+    run_db_with_retry(op)
+
+
+def update_overview_quantity(code,agreement,product,qty,catalog):
+    """Scrive sulle stesse tabelle delle quantità degli Addendum."""
+    if agreement=='HOME / SPLIT aggiuntivi':
+        product_code=product.rsplit(' · ',1)[-1]
+        if product_code not in catalog: raise ValueError('Codice HOME / SPLIT non trovato')
+        save_addendum_extra_product(code,product_code,qty)
+    elif agreement=='NATIVE 2':
+        size=product.rsplit(' - ',1)[-1]
+        if size not in ('27M','35M','53M','70M'): raise ValueError('Taglia NATIVE non valida')
+        saved=load_native(code)
+        save_native(code,{size:qty},float(saved.get('EXTRA_DISCOUNT',0) or 0))
+    elif agreement=='Sconto Bilico 2027':
+        family,size=product.split(' - ',1)
+        if family not in ('EZCOOL','CRISTALLO2') or size not in ('27M','35M','53M','70M'):
+            raise ValueError('Prodotto Bilico non valido')
+        saved=load_bilico(code)
+        save_bilico(code,{(family,size):qty},{family:float(saved.get((family,'EXTRA_DISCOUNT'),0) or 0)})
+    elif agreement in ('Promo EDGE e AQUA','EDGE EVO 2.0'):
+        matching=[p for p in addendum_products() if p[1]==product]
+        if not matching: raise ValueError('Prodotto Addendum non trovato')
+        key=matching[0][0]
+        saved=load_addendum_orders(code)
+        item=dict(saved.get(key,{}));item['qty']=qty
+        save_addendum_orders(code,{key:item})
+    else:
+        raise ValueError('Tipo di riga non modificabile')
+
+
 def addendum_order_overview_page(user):
     st.title('Riepilogo ordine Addendum')
     st.caption('Vista d’insieme delle quantità salvate nei vari Addendum, con prodotti HOME / SPLIT aggiuntivi.')
@@ -6014,6 +6072,55 @@ def addendum_order_overview_page(user):
         price=float(product.get('list_price') or 0)
         all_rows.append({'Accordo':'HOME / SPLIT aggiuntivi','Prodotto':f"{product.get('model') or product.get('description') or product_code} · {product_code}",
             'Quantità':qty,'Valore / prezzo':euro(price),'Totale':euro(price*qty),'Sconto':'0,00% (listino)'})
+    # Modifica puntuale di righe già inserite, senza perdere la selezione corrente.
+    if all_rows:
+        with st.expander('Modifica / elimina righe del riepilogo',expanded=False):
+            labels={f"{i+1}. {r['Accordo']} | {r['Prodotto']}":i for i,r in enumerate(all_rows)}
+            selected_row=st.selectbox('Riga da modificare',list(labels),key=f'overview_edit_row_{code}')
+            row=all_rows[labels[selected_row]]
+            row_key=f"{row['Accordo']}|{row['Prodotto']}"
+            adjustments=load_order_overview_adjustments(code)
+            current_discount=str(row.get('Sconto','0')).replace('%','').replace(',','.')
+            try: original_discount=float(current_discount)
+            except (ValueError,TypeError): original_discount=0.0
+            with st.form(f'overview_edit_form_{code}_{labels[selected_row]}'):
+                new_qty=st.number_input('Quantità',min_value=0,step=1,value=int(row['Quantità']))
+                new_discount=st.number_input('Sconto riepilogo (%)',min_value=0.0,max_value=100.0,
+                    value=float(adjustments.get(row_key,original_discount)),step=0.5)
+                save_col,delete_col=st.columns(2)
+                save=save_col.form_submit_button('Salva modifiche',use_container_width=True)
+                delete=delete_col.form_submit_button('Elimina riga',use_container_width=True)
+            if save or delete:
+                try:
+                    update_overview_quantity(code,row['Accordo'],row['Prodotto'],0 if delete else int(new_qty),catalog)
+                    if not delete:
+                        save_order_overview_adjustment(code,row_key,float(new_discount))
+                    else:
+                        save_order_overview_adjustment(code,row_key,original_discount)
+                    st.success('Riga aggiornata.')
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f'Impossibile aggiornare la riga: {exc}')
+            st.caption('Lo sconto modificato vale per questo riepilogo e il suo PDF; non cambia le condizioni contrattuali dell’Addendum.')
+    adjustments=load_order_overview_adjustments(code) if all_rows else {}
+    for row in all_rows:
+        row_key=f"{row['Accordo']}|{row['Prodotto']}"
+        if row_key in adjustments:
+            # Prezzo di riferimento ottenuto dallo sconto originario, senza premi.
+            from decimal import Decimal
+            def parse_eur(value):
+                return float(Decimal(str(value).replace('€','').replace(' ','').replace('.','').replace(',','.')))
+            old_discount=str(row.get('Sconto','')).replace('%','').replace(',','.')
+            try:
+                original=float(old_discount)
+                if original>=100: continue
+                list_price=parse_eur(row['Valore / prezzo'])/(1-original/100)
+                net=list_price*(1-adjustments[row_key]/100)
+                row['Sconto']=f"{adjustments[row_key]:.2f}%"
+                row['Valore / prezzo']=euro(net)
+                row['Totale']=euro(net*int(row['Quantità']))
+            except (ValueError,TypeError,ArithmeticError):
+                pass
     if not all_rows:
         st.info('Non ci sono ancora quantità valorizzate. Puoi aggiungere un prodotto HOME / SPLIT dal menu sopra.')
     else:
