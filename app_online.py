@@ -7096,7 +7096,26 @@ def offers_page(user,client_admin=False):
     with db_connection().session as session: rows=session.execute(text("SELECT * FROM saved_offers WHERE customer_code=:c ORDER BY updated_at DESC"),{'c':code}).mappings().all()
     st.title('Offerte cliente' if client_admin else 'Le mie offerte')
     if not rows: st.info('Nessuna offerta salvata.'); return
-    options={r['id']:f"{r['reference']} - {r['status']} - {r['updated_at']}" for r in rows}; oid=st.selectbox('Offerta',list(options),format_func=lambda x:options[x]); rec=next(r for r in rows if r['id']==oid); payload=json.loads(rec['payload_json'])
+    def short_offer_date(value):
+        try:
+            dt=pd.to_datetime(value,errors='coerce')
+            return dt.strftime('%d/%m/%Y · %H:%M') if pd.notna(dt) else str(value)[:16]
+        except Exception:
+            return str(value)[:16]
+    options={r['id']:f"{r['reference']}  |  {r['status']}  |  {short_offer_date(r['updated_at'])}" for r in rows}
+    st.markdown("""<style>
+    div[data-testid="stSelectbox"] div[data-baseweb="select"] > div {
+        background-color:#ffffff !important; color:#182b38 !important;
+        border:1px solid #a9d8ed !important; border-radius:8px !important;
+    }
+    div[data-testid="stSelectbox"] div[data-baseweb="select"] span,
+    div[data-testid="stSelectbox"] div[data-baseweb="select"] input {
+        color:#182b38 !important;
+    }
+    </style>""",unsafe_allow_html=True)
+    oid=st.selectbox('Offerta',list(options),format_func=lambda x:options[x])
+    rec=next(r for r in rows if r['id']==oid)
+    payload=json.loads(rec['payload_json'])
     st.write(f"**Stato:** {rec['status']}")
     # Vista commerciale pulita: i dati tecnici rimangono nel payload per il PDF,
     # ma non si mostrano colonne diagnostiche o strutture JSON in archivio.
