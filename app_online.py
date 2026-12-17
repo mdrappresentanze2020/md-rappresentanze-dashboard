@@ -6040,8 +6040,13 @@ def addendum_order_overview_page(user):
             if st.session_state.get(family_key) not in families:
                 st.session_state[family_key]=families[0]
             selected_family=st.selectbox('Famiglia prodotto',families,key=family_key)
+            code_search=st.text_input('Cerca prodotto per codice o modello',placeholder='Digita un codice o parte del modello',key=f'overview_code_search_{code}').strip().casefold()
             options={f"{v.get('model') or v.get('description') or k} · {k}":k
-                     for k,v in sorted(catalog.items()) if family_of(v,k)==selected_family}
+                     for k,v in sorted(catalog.items())
+                     if ((code_search and code_search in f"{k} {v.get('model','')} {v.get('description','')}".casefold())
+                         or (not code_search and family_of(v,k)==selected_family))}
+            if code_search:
+                st.caption(f'{len(options)} prodotti trovati in tutte le famiglie.')
             if options:
                 with st.form(f'extra_addendum_{code}'):
                     selected_product=st.selectbox('Prodotto HOME / SPLIT',list(options),
@@ -6066,6 +6071,12 @@ def addendum_order_overview_page(user):
         gift_value=float(gift_info.get('qty',0) or 0)*float(gift_info.get('net',0) or 0)
         gift_shares[family]=gift_value/family_qty if family_qty else 0.0
     all_rows=[]
+    evo_saved=load_addendum_orders(code)
+    evo_catalog=[p for p in addendum_products() if p[0].startswith('WISAN_YME_')]
+    evo_total_qty=sum(int(evo_saved.get(p[0],{}).get('qty',0) or 0) for p in evo_catalog)
+    evo_quantity_discount=edge_quantity_discount(evo_total_qty)
+    evo_manual=max([float(evo_saved.get(p[0],{}).get('list_price',0) or 0) for p in evo_catalog] or [0.0]) if extra_discount_allowed(code) else 0.0
+    evo_defaults={p[1]:float(p[3]) for p in evo_catalog}
     for choice in ('Promo EDGE e AQUA','EDGE EVO 2.0','NATIVE 2','Sconto Bilico 2027'):
         try:
             entries=[r for r in agreement_order_rows(choice,code) if isinstance(r.get('Quantità'),int) and r['Quantità']>0]
@@ -6073,6 +6084,15 @@ def addendum_order_overview_page(user):
             st.warning(f'Dati {choice} non disponibili: {exc}')
             entries=[]
         for row in entries:
+            if choice=='EDGE EVO 2.0':
+                qty=int(row['Quantità'])
+                base=evo_defaults.get(row['Prodotto'])
+                if base is not None:
+                    net=base*(1-evo_manual/100)*(1-evo_quantity_discount/100)
+                    combined=(1-(1-evo_manual/100)*(1-evo_quantity_discount/100))*100
+                    row={**row,'Sconto':f'{combined:.2f}%',
+                         'Sconto quantità':f'{evo_quantity_discount:.0f}%',
+                         'Valore / prezzo':euro(net),'Totale':euro(net*qty)}
             if choice=='Promo EDGE e AQUA':
                 label=str(row.get('Prodotto',''))
                 family='EDGE_F' if label.startswith('EDGE F') else ('AQUA_F' if label.startswith('AQUA F') else None)
@@ -6086,12 +6106,6 @@ def addendum_order_overview_page(user):
                     net=max(base_net-gift_shares.get(family,0.0),0.0)
                     row={**row,'Valore / prezzo':euro(net),'Totale':euro(net*qty)}
             all_rows.append({'Accordo':choice,**row})
-    for product_code,qty in extra.items():
-        if qty<=0:continue
-        product=catalog.get(product_code,{})
-        price=float(product.get('list_price') or 0)
-        all_rows.append({'Accordo':'HOME / SPLIT aggiuntivi','Prodotto':f"{product.get('model') or product.get('description') or product_code} · {product_code}",
-            'Quantità':qty,'Valore / prezzo':euro(price),'Totale':euro(price*qty),'Sconto':'0,00% (listino)'})
     for imported in load_imported_offer_lines(code):
         qty=int(imported['quantity'] or 0)
         if qty<=0:
@@ -6103,6 +6117,12 @@ def addendum_order_overview_page(user):
             'Prodotto':f"{imported['description'] or imported['model']} · {imported['product_code']}",
             'Quantità':qty,'Sconto':f'{disc:.2f}%',
             'Valore / prezzo':euro(net),'Totale':euro(net*qty)})
+    for product_code,qty in extra.items():
+        if qty<=0:continue
+        product=catalog.get(product_code,{})
+        price=float(product.get('list_price') or 0)
+        all_rows.append({'Accordo':'HOME / SPLIT aggiuntivi','Prodotto':f"{product.get('model') or product.get('description') or product_code} · {product_code}",
+            'Quantità':qty,'Valore / prezzo':euro(price),'Totale':euro(price*qty),'Sconto':'0,00% (listino)'})
     adjustments=load_order_overview_adjustments(code) if all_rows else {}
     for row in all_rows:
         row_key=f"{row['Accordo']}|{row['Prodotto']}"
@@ -6149,18 +6169,17 @@ def addendum_order_overview_page(user):
         st.markdown('<div style="background:#dff2fb;color:#173749;padding:10px 12px;border-radius:8px;font-weight:700">Accordo / Prodotto | Quantità | Sconto (%) | Prezzo netto | Totale | Elimina</div>',unsafe_allow_html=True)
         edited=editable.copy()
         for i,row in editable.iterrows():
-            with st.container(border=True):
+            with st.container():
                 c_name,c_qty,c_disc,c_price,c_total,c_del=st.columns([4.0,1.15,1.15,1.35,1.35,.65],gap='small')
                 with c_name:
-                    st.markdown(f"**{row['Prodotto']}**")
-                    st.caption(str(row['Accordo']))
+                    st.markdown(f"**{row['Prodotto']}** · {row['Accordo']}" + (f" · Sconto quantità {row['Sconto quantità']}" if row.get('Sconto quantità') else ''))
                 with c_qty:
-                    edited.at[i,'Quantità']=st.number_input('Quantità',min_value=0,value=int(row['Quantità']),step=1,key=f'ov_qty_{code}_{i}')
+                    edited.at[i,'Quantità']=st.number_input('Quantità',label_visibility='collapsed',min_value=0,value=int(row['Quantità']),step=1,key=f'ov_qty_{code}_{i}')
                 with c_disc:
-                    edited.at[i,'Sconto (%)']=st.number_input('Sconto (%)',min_value=0.0,max_value=100.0,value=float(row['Sconto (%)']),step=0.5,key=f'ov_disc_{code}_{i}')
-                with c_price: st.markdown(f"**Prezzo**\n\n{row['Valore / prezzo']}")
-                with c_total: st.markdown(f"**Totale**\n\n{row['Totale']}")
-                with c_del: edited.at[i,'🗑️']=st.checkbox('🗑️',value=False,key=f'ov_delete_{code}_{i}')
+                    edited.at[i,'Sconto (%)']=st.number_input('Sconto (%)',label_visibility='collapsed',min_value=0.0,max_value=100.0,value=float(row['Sconto (%)']),step=0.5,key=f'ov_disc_{code}_{i}')
+                with c_price: st.markdown(str(row['Valore / prezzo']))
+                with c_total: st.markdown(str(row['Totale']))
+                with c_del: edited.at[i,'🗑️']=st.checkbox('🗑️',value=False,key=f'ov_delete_{code}_{i}',label_visibility='visible')
         st.caption('Modifica direttamente quantità e sconto. Spunta 🗑️ per eliminare una riga, poi salva.')
         if st.button('Salva modifiche alle righe',type='primary',key=f'overview_inline_save_{code}',use_container_width=True):
             changes=[]
