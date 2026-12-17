@@ -5613,44 +5613,94 @@ def build_agreement_order_pdf(customer_name, customer_code, agreement_name, rows
     doc.build(story); return buf.getvalue()
 
 def agreement_order_rows(choice, code):
-    """Restituisce esclusivamente le righe appartenenti all'accordo selezionato."""
+    """Righe dell'accordo selezionato, incluse quelle a quantità zero."""
     rows=[]
-    try:
-        if choice=='NATIVE 2':
-            saved=load_native(code)
-            for size,price in native_products():
-                qty=int(saved.get(size,0) or 0)
-                if qty>0: rows.append({'Prodotto':f'NATIVE 2 · {size}','Quantità':qty,'Valore / prezzo':euro(float(price)),'Totale':euro(float(price)*qty)})
-
-        elif choice=='Sconto Bilico 2027':
-            saved=load_bilico(code)
-            for family,size,price in bilico_products():
-                key=f'{family}|{size}'; item=saved.get(key,{}) if isinstance(saved,dict) else {}
-                qty=int(item.get('qty',0) or 0)
-                if qty>0: rows.append({'Prodotto':f'{family} · {size}','Quantità':qty,'Valore / prezzo':euro(float(price)),'Totale':euro(float(price)*qty)})
-
-        elif choice in {'Promo EDGE e AQUA','EDGE EVO 2.0'}:
-            saved=load_addendum_orders(code)
-            products=addendum_products()
-            if choice=='Promo EDGE e AQUA':
-                products=[p for p in products if p[0].startswith('EDGE_F_') or p[0].startswith('AQUA_F_')]
-            else:
-                products=[p for p in products if p[0].startswith('WISAN_YME_')]
-            for product_code,label,_,price in products:
-                qty=int(saved.get(product_code,{}).get('qty',0) or 0)
-                if qty>0: rows.append({'Prodotto':label,'Quantità':qty,'Valore / prezzo':euro(float(price)),'Totale':euro(float(price)*qty)})
-
-        elif choice=='Super Pre Split e Aqua F':
-            # Questo accordo è basato su programmazione/target, non sulle quantità prodotto
-            # degli altri addendum. Non si importano quindi righe da Promo/EVO/NATIVE/Bilico.
-            return []
-
-        elif choice=='Accordo Commerciale 2027':
-            # Accordo generale: non deve importare le quantità salvate nei singoli addendum.
-            return []
-    except Exception:
-        pass
+    if choice=='NATIVE 2':
+        saved=load_native(code)
+        for size,price in [('27M',213.0),('35M',237.0),('53M',441.0),('70M',537.0)]:
+            qty=int(saved.get(size,0) or 0)
+            extra=float(saved.get('EXTRA_DISCOUNT',0) or 0)
+            net=price*(1-extra/100)
+            rows.append({'Prodotto':f'NATIVE 2 - {size}','Quantità':qty,'Valore / prezzo':euro(net),'Totale':euro(net*qty),'Sconto':f'{extra:.2f}%'})
+    elif choice=='Sconto Bilico 2027':
+        saved=load_bilico(code)
+        for family,products in [('EZCOOL',[('27M',234),('35M',251),('53M',450),('70M',549)]),('CRISTALLO2',[('27M',377),('35M',397),('53M',632),('70M',765)])]:
+            extra=float(saved.get((family,'EXTRA_DISCOUNT'),0) or 0)
+            for size,price in products:
+                qty=int(saved.get((family,size),0) or 0)
+                net=price*(1-extra/100)
+                rows.append({'Prodotto':f'{family} - {size}','Quantità':qty,'Valore / prezzo':euro(net),'Totale':euro(net*qty),'Sconto':f'{extra:.2f}%'})
+    elif choice in ('Promo EDGE e AQUA','EDGE EVO 2.0'):
+        saved=load_addendum_orders(code)
+        products=addendum_products()
+        if choice=='Promo EDGE e AQUA':
+            products=[p for p in products if p[0].startswith(('EDGE_F_','AQUA_F_'))]
+        else:
+            products=[p for p in products if p[0].startswith('WISAN_YME_')]
+        for product_code,label,_,price in products:
+            item=saved.get(product_code,{})
+            qty=int(item.get('qty',0) or 0)
+            net=float(item.get('promo_price') or price or 0)
+            rows.append({'Prodotto':label,'Quantità':qty,'Valore / prezzo':euro(net),'Totale':euro(net*qty)})
+    elif choice=='Super Pre Split e Aqua F':
+        saved=load_superpre_values(code)
+        for family in ('SPLIT','AQUA_F'):
+            item=saved.get(family,{})
+            q1=float(item.get('q1',0) or 0);q2=float(item.get('q2',0) or 0)
+            rows.append({'Prodotto':family,'Quantità':'Programmazione','Valore / prezzo':f'Q1: {euro(q1)}','Totale':f'Q2: {euro(q2)}'})
+    elif choice=='Accordo Commerciale 2027':
+        item=load_commercial_agreement(code)
+        for label,field in [('Consuntivo 2026','baseline_2026'),('Consuntivo Q1 2026','baseline_q1_2026')]:
+            rows.append({'Prodotto':label,'Quantità':'-','Valore / prezzo':'Valore di riferimento','Totale':euro(float(item.get(field,0) or 0))})
+        rows.append({'Prodotto':'Sconto quantità HOME','Quantità':'-','Valore / prezzo':'Percentuale','Totale':f"{float(item.get('quantity_discount',0) or 0):.2f}%"})
     return rows
+
+
+def build_agreement_print_pdf(customer_name, customer_code, agreement_name, rows):
+    """Stampa compatta dell'accordo, anche in assenza di quantità valorizzate."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, LongTable, TableStyle, KeepTogether
+    from xml.sax.saxutils import escape
+    buf=io.BytesIO()
+    blue=colors.HexColor('#087fac');pale=colors.HexColor('#e8f5fb')
+    styles=getSampleStyleSheet()
+    styles.add(ParagraphStyle(name='AgreementTitle',parent=styles['Heading1'],fontSize=17,leading=22,textColor=blue,spaceAfter=10))
+    styles.add(ParagraphStyle(name='AgreementCell',parent=styles['Normal'],fontSize=8,leading=11))
+    doc=SimpleDocTemplate(buf,pagesize=A4,leftMargin=15*mm,rightMargin=15*mm,topMargin=18*mm,bottomMargin=17*mm)
+    story=[Paragraph('ACCORDO COMMERCIALE',styles['AgreementTitle']),
+           Paragraph(escape(str(agreement_name)),styles['Heading2']),
+           Paragraph('Cliente: '+escape(str(customer_name))+' ('+escape(str(customer_code))+')',styles['Normal']),
+           Paragraph('Data: '+datetime.now().strftime('%d/%m/%Y'),styles['Normal']),Spacer(1,9*mm)]
+    columns=['Prodotto / voce','Quantità','Prezzo / riferimento','Sconto','Totale']
+    cell=lambda x: Paragraph(escape(str(x)),styles['AgreementCell'])
+    data=[[cell(x) for x in columns]]
+    for r in rows:
+        data.append([cell(r.get('Prodotto','')),cell(r.get('Quantità','')),cell(r.get('Valore / prezzo','')),cell(r.get('Sconto','-')),cell(r.get('Totale',''))])
+    if len(data)==1:
+        data.append([cell('Nessun dato disponibile'),cell('-'),cell('-'),cell('-'),cell('-')])
+    t=LongTable(data,colWidths=[66*mm,20*mm,38*mm,20*mm,36*mm],repeatRows=1,hAlign='LEFT')
+    t.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),pale),('TEXTCOLOR',(0,0),(-1,0),blue),
+        ('GRID',(0,0),(-1,-1),0.35,colors.HexColor('#c5d4db')),
+        ('VALIGN',(0,0),(-1,-1),'MIDDLE'),('TOPPADDING',(0,0),(-1,-1),7),
+        ('BOTTOMPADDING',(0,0),(-1,-1),7),('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#f7fbfd')])]))
+    story.append(t);story.append(Spacer(1,8*mm))
+    if agreement_name=='Accordo Commerciale 2027':
+        notes=['Il fatturato NATIVE 2 concorre ai target premiabili solo per il canale distributivo offline.',
+               'Le vendite tramite e-commerce, piattaforme digitali o marketplace terzi sono escluse dal monte fatturato utile ai premi.',
+               "Restano confermate le altre condizioni dell'Accordo Commerciale 2027."]
+        story.append(Paragraph('Note fuori catalogo / listino',styles['Heading3']))
+        for note in notes:story.append(Paragraph('- '+escape(note),styles['Normal']))
+    story.append(Spacer(1,7*mm))
+    story.append(Paragraph('Documento riepilogativo generato dai dati salvati nel portale. Non sostituisce il contratto firmato.',styles['Normal']))
+    def footer(canvas,document):
+        canvas.setFont('Helvetica',8);canvas.setFillColor(blue)
+        canvas.drawString(15*mm,10*mm,'MD Rappresentanze | '+str(customer_code))
+        canvas.drawRightString(195*mm,10*mm,'Pagina '+str(document.page))
+    doc.build(story,onFirstPage=footer,onLaterPages=footer)
+    return buf.getvalue()
 
 def agreement_order_pdf_button(user, choice):
     code=str(user.get('customer_code') or user.get('code') or '').strip().upper()
@@ -5674,17 +5724,17 @@ def agreement_pdf_footer(user, agreement_name, code):
     if not code or code not in CLIENTS:
         return
     customer_name=CLIENTS.get(code,{}).get('name',code)
-    rows=agreement_order_rows(agreement_name,code)
     st.divider()
     st.markdown('### PDF accordo commerciale')
-    if not rows:
-        st.caption('Inserisci e salva le quantità dell’accordo. Il PDF conterrà soltanto le righe effettivamente valorizzate.')
-        return
-    pdf=build_agreement_order_pdf(customer_name,code,agreement_name,rows)
-    if pdf:
+    try:
+        rows=agreement_order_rows(agreement_name,code)
+        pdf=build_agreement_print_pdf(customer_name,code,agreement_name,rows)
         safe_name=re.sub(r'[^A-Za-z0-9_-]+','_',agreement_name).strip('_') or 'accordo'
-        st.download_button('Scarica PDF accordo',data=pdf,file_name=f'Accordo_{safe_name}_{code}.pdf',mime='application/pdf',type='primary',key=f'agreement_pdf_footer_{safe_name}_{code}')
-
+        st.download_button('Scarica PDF accordo',data=pdf,
+            file_name=f'Accordo_{safe_name}_{code}.pdf',mime='application/pdf',
+            type='primary',key=f'agreement_pdf_footer_{safe_name}_{code}')
+    except Exception as exc:
+        st.error(f'Impossibile generare il PDF: {exc}')
 
 def ensure_commercial_agreement_documents_table():
     def operation(connection):
@@ -5831,7 +5881,12 @@ def commercial_agreements_hub(user):
     pdf_code=str(user.get("customer_code") or user.get("code") or "").strip().upper()
     if user.get("role")=="admin":
         # Recupera il cliente selezionato nella pagina dell'accordo, evitando un secondo selettore indipendente.
-        candidate_keys=["addendum_client","native_client","bilico_client","superpre_client","commercial_client"]
+        page_client_keys={
+            'Promo EDGE e AQUA':'addendum_client', 'EDGE EVO 2.0':'addendum_client',
+            'NATIVE 2':'native_client', 'Sconto Bilico 2027':'bilico_client',
+            'Super Pre Split e Aqua F':'superpre_client',
+            'Accordo Commerciale 2027':'commercial_client'}
+        candidate_keys=[page_client_keys.get(choice)]
         for key in candidate_keys:
             val=st.session_state.get(key)
             if val:
