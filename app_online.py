@@ -5857,6 +5857,95 @@ def commercial_agreement_documents_panel(user):
             st.info('Nessun documento commerciale assegnato.')
     st.divider()
 
+def ensure_addendum_extra_products_table():
+    def operation(connection):
+        with connection.session as session:
+            session.execute(text("""CREATE TABLE IF NOT EXISTS addendum_extra_products (
+                customer_code TEXT NOT NULL, product_code TEXT NOT NULL,
+                quantity INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(customer_code, product_code))"""))
+            session.commit()
+    run_db_with_retry(operation)
+
+
+def load_addendum_extra_products(code):
+    ensure_addendum_extra_products_table()
+    def operation(connection):
+        with connection.session as session:
+            records=session.execute(text('SELECT product_code,quantity FROM addendum_extra_products WHERE customer_code=:code'),{'code':code}).mappings().all()
+            return {str(r['product_code']):int(r['quantity']) for r in records}
+    return run_db_with_retry(operation)
+
+
+def save_addendum_extra_product(code,product_code,quantity):
+    ensure_addendum_extra_products_table()
+    def operation(connection):
+        with connection.session as session:
+            session.execute(text("""INSERT INTO addendum_extra_products(customer_code,product_code,quantity)
+                VALUES(:code,:product,:qty) ON CONFLICT(customer_code,product_code)
+                DO UPDATE SET quantity=EXCLUDED.quantity"""),{'code':code,'product':product_code,'qty':quantity})
+            session.commit()
+    run_db_with_retry(operation)
+
+
+def addendum_order_overview_page(user):
+    st.title('Riepilogo ordine Addendum')
+    st.caption('Vista d’insieme delle quantità salvate nei vari Addendum, con prodotti HOME / SPLIT aggiuntivi.')
+    if user.get('role')=='admin':
+        labels={f"{info['name']} · {code}":code for code,info in CLIENTS.items()}
+        selected=st.selectbox('Cliente',list(labels),key='addendum_overview_client')
+        code=labels[selected]
+    else:
+        code=str(user.get('customer_code') or user.get('code') or '').strip().upper()
+        if code not in CLIENTS:
+            st.error('Cliente non associato.');return
+    name=CLIENTS[code]['name']
+    st.caption(name)
+    try:
+        catalog=load_order_price_list('HOME / SPLIT')
+        extra=load_addendum_extra_products(code)
+    except Exception as exc:
+        st.error(f'Impossibile caricare il catalogo: {exc}');return
+    with st.expander('Aggiungi prodotti HOME / SPLIT',expanded=False):
+        if not catalog:
+            st.info('Il listino HOME / SPLIT non è ancora disponibile in Gestione listini ordini.')
+        else:
+            options={f"{v.get('model') or v.get('description') or k} · {k}":k for k,v in sorted(catalog.items())}
+            with st.form(f'extra_addendum_{code}'):
+                selected_product=st.selectbox('Prodotto HOME / SPLIT',list(options),key=f'addendum_extra_select_{code}')
+                product_code=options[selected_product]
+                qty=st.number_input('Quantità',min_value=0,step=1,value=int(extra.get(product_code,0)),key=f'addendum_extra_qty_{code}')
+                if st.form_submit_button('Salva prodotto aggiuntivo',use_container_width=True):
+                    save_addendum_extra_product(code,product_code,int(qty))
+                    st.rerun()
+    all_rows=[]
+    for choice in ('Promo EDGE e AQUA','EDGE EVO 2.0','NATIVE 2','Sconto Bilico 2027'):
+        try:
+            entries=[r for r in agreement_order_rows(choice,code) if isinstance(r.get('Quantità'),int) and r['Quantità']>0]
+        except Exception as exc:
+            st.warning(f'Dati {choice} non disponibili: {exc}')
+            entries=[]
+        for row in entries:
+            all_rows.append({'Accordo':choice,**row})
+    for product_code,qty in extra.items():
+        if qty<=0:continue
+        product=catalog.get(product_code,{})
+        price=float(product.get('list_price') or 0)
+        all_rows.append({'Accordo':'HOME / SPLIT aggiuntivi','Prodotto':f"{product.get('model') or product.get('description') or product_code} · {product_code}",
+            'Quantità':qty,'Valore / prezzo':euro(price),'Totale':euro(price*qty)})
+    if not all_rows:
+        st.info('Non ci sono ancora quantità valorizzate. Puoi aggiungere un prodotto HOME / SPLIT dal menu sopra.')
+    else:
+        st.dataframe(pd.DataFrame(all_rows)[['Accordo','Prodotto','Quantità','Valore / prezzo','Totale']],hide_index=True,use_container_width=True)
+    pdf_rows=[{'Prodotto':f"{r['Accordo']} | {r['Prodotto']}",**{k:v for k,v in r.items() if k!='Prodotto'}} for r in all_rows]
+    try:
+        pdf=build_agreement_print_pdf(name,code,'Riepilogo ordine Addendum',pdf_rows)
+        st.download_button('Stampa / scarica riepilogo ordine PDF',data=pdf,
+            file_name=f'Riepilogo_ordine_Addendum_{code}.pdf',mime='application/pdf',type='primary',use_container_width=True)
+    except Exception as exc:
+        st.error(f'Impossibile generare il PDF: {exc}')
+
+
 def commercial_agreements_hub(user):
     # I PDF contratti sono nella voce dedicata del menu laterale, non negli Addendum.
     agreements={
@@ -7662,6 +7751,9 @@ with st.sidebar:
                         st.session_state["sidebar_agreement_choice"]=agreement_name
                         st.session_state["sidebar_selected_page"]="Accordi commerciali"
                         st.rerun()
+                if st.button('Riepilogo ordine Addendum',key='open_addendum_overview',use_container_width=True):
+                    st.session_state['sidebar_selected_page']='Riepilogo ordine Addendum'
+                    st.rerun()
                 if st.button('PDF contratti commerciali', key='open_contract_documents', use_container_width=True):
                     st.session_state['sidebar_selected_page'] = 'PDF contratti commerciali'
                     st.rerun()
@@ -7707,6 +7799,7 @@ if page=="Gestione PDF conferme": order_pdfs_page();st.stop()
 if page in {"Gestione News","News e comunicazioni"}: commercial_news_page(user);st.stop()
 if page=="Richiesta appuntamento": appointment_requests_page(user);st.stop()
 if page=="Riepilogo vantaggi": benefits_summary_page(user);st.stop()
+if page=="Riepilogo ordine Addendum": addendum_order_overview_page(user);st.stop()
 if page=="PDF contratti commerciali":
     st.title('PDF contratti commerciali')
     commercial_agreement_documents_panel(user)
