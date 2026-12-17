@@ -6255,6 +6255,7 @@ def addendum_order_overview_page(user):
         col.metric('Totale '+family,euro(amount),delta=f"{quantities_by_family[family]} pezzi",delta_color='off')
     st.metric('Totale complessivo ordine',euro(sum(totals_by_family.values())),delta=f"{sum(quantities_by_family.values())} pezzi",delta_color='off')
     # Raffronto informativo con i target delle pagine accordi (premi esclusi dai prezzi).
+    target_print_rows=[]
     st.markdown('#### Raffronto target Q1 e pre-stagionali')
     try:
         record=load_file(code)
@@ -6294,6 +6295,16 @@ def addendum_order_overview_page(user):
                     save_superpre_program(code,new_programs)
                     st.rerun()
             st.dataframe(light_table(pd.DataFrame(comparisons)),hide_index=True,use_container_width=True)
+            for item in comparisons:
+                target_print_rows.append({'Prodotto':'TARGET H1 '+item['Famiglia'],
+                    'Quantità':'-', 'Valore / prezzo':item['Target H1'],
+                    'Sconto':'Raggiunto: '+item['Target raggiunto'],
+                    'Totale':item['Totale programmato']})
+                target_print_rows.append({'Prodotto':'PROGRAMMA Q1 / Q2 '+item['Famiglia'],
+                    'Quantità':'-', 'Valore / prezzo':item['Programmato Q1'],
+                    'Sconto':'Q2 '+item['Programmato Q2'],
+                    'Totale':'Premio Q1 '+item['Premio Q1 10% potenziale']})
+
             hs=catalogs[catalogs['Catalogo'].astype(str).str.strip().str.casefold().isin(['home','split'])]
             current_q1=float((hs['Spedito Q1']+hs['Da Spedire Q1']).sum())
             current_year=float(hs['Totale Complessivo'].sum())
@@ -6311,6 +6322,13 @@ def addendum_order_overview_page(user):
             b.metric('Fatto Q1',euro(current_q1))
             c.metric('Avanzamento',f'{current_q1/target_q1*100:.1f}%' if target_q1 else 'n.d.')
             d.metric('Premio Q1 3% stimato',euro(premium))
+            target_print_rows.extend([
+                {'Prodotto':'TARGET TRIMESTRALE Q1 · 3%','Quantità':'-',
+                 'Valore / prezzo':euro(target_q1),'Sconto':'Fatto Q1 '+euro(current_q1),
+                 'Totale':'Avanzamento '+(f'{current_q1/target_q1*100:.1f}%' if target_q1 else 'n.d.')},
+                {'Prodotto':'PREMIO Q1 3% STIMATO','Quantità':'-',
+                 'Valore / prezzo':'','Sconto':'Non detratto dall’ordine','Totale':euro(premium)}])
+
             st.caption('Il premio Q1 è informativo e non riduce il prezzo dell’ordine. Calcolo secondo i dati HOME/SPLIT disponibili nell’accordo; FANCOIL è incluso solo se presente nel perimetro dei dati di origine.')
             if not locked: st.caption('Target Q1 provvisorio: snapshot 2026 non ancora fissato dall’Admin.')
         else:
@@ -6323,6 +6341,7 @@ def addendum_order_overview_page(user):
     pdf_rows += [{'Prodotto':'TOTALE '+family,'Quantità':quantities_by_family[family],'Valore / prezzo':'','Sconto':'','Totale':euro(amount)}
                  for family,amount in totals_by_family.items()]
 
+    pdf_rows.extend(target_print_rows)
     # Non rigenerare il PDF a ogni interazione con i menu a tendina.
     # Viene creato soltanto su richiesta esplicita.
     pdf_key=f'addendum_overview_pdf_{code}'
