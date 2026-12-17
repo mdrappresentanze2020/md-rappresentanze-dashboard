@@ -6069,16 +6069,16 @@ def addendum_order_overview_page(user):
         family_products=[p for p in promo_products if p[0].startswith(prefix)]
         family_qty=sum(int(saved_promo.get(p[0],{}).get('qty',0) or 0) for p in family_products)
         qty_discount=edge_quantity_discount(family_qty) if family=='EDGE_F' else aqua_quantity_discount(family_qty)
-        extra=float(bonus_saved.get(family,{}).get('extra_discount',0) or 0) if extra_discount_allowed(code) else 0.0
-        net_by_code={p[0]:float(p[3])*.40*(1-extra/100)*(1-qty_discount/100) for p in family_products}
+        family_extra=float(bonus_saved.get(family,{}).get('extra_discount',0) or 0) if extra_discount_allowed(code) else 0.0
+        net_by_code={p[0]:float(p[3])*.40*(1-family_extra/100)*(1-qty_discount/100) for p in family_products}
         gifts=family_qty//threshold
         if family=='EDGE_F':
-            gift_net=6443.0*.40*(1-extra/100)*(1-qty_discount/100)
+            gift_net=6443.0*.40*(1-family_extra/100)*(1-qty_discount/100)
         else:
             candidates=[net_by_code[p[0]] for p in family_products if int(saved_promo.get(p[0],{}).get('qty',0) or 0)>0]
             gift_net=min(candidates) if candidates else 0.0
         gift_shares[family]=gifts*gift_net/family_qty if family_qty else 0.0
-        family_conditions[family]={'extra':extra,'quantity':qty_discount,'nets':net_by_code}
+        family_conditions[family]={'extra':family_extra,'quantity':qty_discount,'nets':net_by_code}
     all_rows=[]
     evo_saved=load_addendum_orders(code)
     evo_catalog=[p for p in addendum_products() if p[0].startswith('WISAN_YME_')]
