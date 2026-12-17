@@ -6218,7 +6218,30 @@ def addendum_order_overview_page(user):
                     st.rerun()
         st.caption('Gli sconti modificati valgono per il riepilogo e il PDF, non cambiano le condizioni contrattuali degli Addendum.')
     st.caption('Prezzi: sconto commerciale originario più eventuale beneficio in natura. Premi Q1 e annuali esclusi. Lo sconto indicato è quello commerciale prima degli omaggi.')
+    # Totali per famiglia, utilizzando gli importi netti delle righe.
+    def _family_group(row):
+        agreement=str(row.get('Accordo','')).upper()
+        product=str(row.get('Prodotto','')).upper()
+        if 'AQUA' in product: return 'AQUA'
+        if 'EDGE EVO' in agreement or 'EDGE EVO' in product or 'WISAN-YME' in product: return 'EDGE'
+        if 'EDGE F' in product or 'EDGE_F' in product or 'WISAN-PME' in product: return 'EDGE F'
+        return 'SPLIT'
+    def _money_value(value):
+        return float(str(value).replace('€','').replace(' ','').replace('.','').replace(',','.'))
+    totals_by_family={k:0.0 for k in ('EDGE F','AQUA','EDGE','SPLIT')}
+    for r in all_rows:
+        try: totals_by_family[_family_group(r)]+=_money_value(r['Totale'])
+        except (ValueError,TypeError,KeyError): pass
+    st.markdown('#### Totali per famiglia')
+    family_cols=st.columns(4)
+    for col,(family,amount) in zip(family_cols,totals_by_family.items()):
+        col.metric('Totale '+family,euro(amount))
+    st.metric('Totale complessivo ordine',euro(sum(totals_by_family.values())))
     pdf_rows=[{'Prodotto':f"{r['Accordo']} | {r['Prodotto']}",**{k:v for k,v in r.items() if k!='Prodotto'}} for r in all_rows]
+    # Righe riepilogative nel PDF: quantità non numerica per evitare doppi conteggi.
+    pdf_rows += [{'Prodotto':'TOTALE '+family,'Quantità':'-','Valore / prezzo':'','Sconto':'','Totale':euro(amount)}
+                 for family,amount in totals_by_family.items()]
+
     # Non rigenerare il PDF a ogni interazione con i menu a tendina.
     # Viene creato soltanto su richiesta esplicita.
     pdf_key=f'addendum_overview_pdf_{code}'
