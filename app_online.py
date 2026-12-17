@@ -6141,22 +6141,26 @@ def addendum_order_overview_page(user):
             f"{r['Accordo']}|{r['Prodotto']}",pct_value(r.get('Sconto')))) for r in all_rows]
         overview_df['🗑️'] = False
         editable=overview_df[['Accordo','Prodotto','Quantità','Sconto (%)','Valore / prezzo','Totale','🗑️']].copy()
-        # Tema chiaro del riepilogo, incluso il canvas Glide del data editor.
+        # Editor con controlli Streamlit nativi: evita la griglia canvas che resta scura.
         st.markdown("""<style>
-        div[data-testid="stDataEditor"] {color-scheme:light!important;background:#fff!important;border:1px solid #c9e2ed!important;border-radius:9px!important}
-        div[data-testid="stDataEditor"] [data-testid="stDataFrameResizable"] {background:#fff!important;color:#172b39!important}
-        div[data-testid="stDataEditor"] [class*="glideDataEditor"],div[data-testid="stDataEditor"] [class*="gdg"] {background:#fff!important;color:#172b39!important}
-        div[data-testid="stDataEditor"] [role="columnheader"] {background:#e2f3fb!important;color:#183a4b!important}
-        div[data-testid="stDataEditor"] [role="gridcell"] {background:#fff!important;color:#172b39!important;border-color:#d6e6ef!important}
-        div[data-testid="stDataEditor"] input {background:#fff!important;color:#172b39!important}
+        div[data-testid="stNumberInput"] input {background:#fff!important;color:#172b39!important;-webkit-text-fill-color:#172b39!important}
+        div[data-testid="stNumberInput"] {color-scheme:light!important}
         </style>""",unsafe_allow_html=True)
-        edited=st.data_editor(editable,hide_index=True,use_container_width=True,
-            num_rows='fixed',key=f'overview_inline_editor_{code}',
-            disabled=['Accordo','Prodotto','Valore / prezzo','Totale'],
-            column_config={
-                'Quantità':st.column_config.NumberColumn('Quantità',min_value=0,step=1,format='%d'),
-                'Sconto (%)':st.column_config.NumberColumn('Sconto (%)',min_value=0.0,max_value=100.0,step=0.5,format='%.2f'),
-                '🗑️':st.column_config.CheckboxColumn('🗑️',help='Seleziona per eliminare la riga')})
+        st.markdown('<div style="background:#dff2fb;color:#173749;padding:10px 12px;border-radius:8px;font-weight:700">Accordo / Prodotto | Quantità | Sconto (%) | Prezzo netto | Totale | Elimina</div>',unsafe_allow_html=True)
+        edited=editable.copy()
+        for i,row in editable.iterrows():
+            with st.container(border=True):
+                c_name,c_qty,c_disc,c_price,c_total,c_del=st.columns([4.0,1.15,1.15,1.35,1.35,.65],gap='small')
+                with c_name:
+                    st.markdown(f"**{row['Prodotto']}**")
+                    st.caption(str(row['Accordo']))
+                with c_qty:
+                    edited.at[i,'Quantità']=st.number_input('Quantità',min_value=0,value=int(row['Quantità']),step=1,key=f'ov_qty_{code}_{i}')
+                with c_disc:
+                    edited.at[i,'Sconto (%)']=st.number_input('Sconto (%)',min_value=0.0,max_value=100.0,value=float(row['Sconto (%)']),step=0.5,key=f'ov_disc_{code}_{i}')
+                with c_price: st.markdown(f"**Prezzo**\n\n{row['Valore / prezzo']}")
+                with c_total: st.markdown(f"**Totale**\n\n{row['Totale']}")
+                with c_del: edited.at[i,'🗑️']=st.checkbox('🗑️',value=False,key=f'ov_delete_{code}_{i}')
         st.caption('Modifica direttamente quantità e sconto. Spunta 🗑️ per eliminare una riga, poi salva.')
         if st.button('Salva modifiche alle righe',type='primary',key=f'overview_inline_save_{code}',use_container_width=True):
             changes=[]
