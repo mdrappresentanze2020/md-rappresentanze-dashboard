@@ -6177,8 +6177,18 @@ def addendum_order_overview_page(user):
                     edited.at[i,'Quantità']=st.number_input('Quantità',label_visibility='collapsed',min_value=0,value=int(row['Quantità']),step=1,key=f'ov_qty_{code}_{i}')
                 with c_disc:
                     edited.at[i,'Sconto (%)']=st.number_input('Sconto (%)',label_visibility='collapsed',min_value=0.0,max_value=100.0,value=float(row['Sconto (%)']),step=0.5,key=f'ov_disc_{code}_{i}')
-                with c_price: st.markdown(str(row['Valore / prezzo']))
-                with c_total: st.markdown(str(row['Totale']))
+                # Anteprima immediata: recupera il prezzo prima dello sconto
+                # corrente, poi applica lo sconto digitato senza attendere Salva.
+                def _euro_number(value):
+                    return float(str(value).replace('€','').replace(' ','').replace('.','').replace(',','.'))
+                old_discount=pct_value(row.get('Sconto'))
+                current_net=_euro_number(row['Valore / prezzo'])
+                base_price=current_net/(1-old_discount/100) if old_discount < 100 else current_net
+                new_discount=float(edited.at[i,'Sconto (%)'])
+                new_net=base_price*(1-new_discount/100)
+                new_qty=int(edited.at[i,'Quantità'])
+                with c_price: st.markdown(euro(new_net))
+                with c_total: st.markdown(euro(new_net*new_qty))
                 with c_del: edited.at[i,'🗑️']=st.checkbox('🗑️',value=False,key=f'ov_delete_{code}_{i}',label_visibility='visible')
         st.caption('Modifica direttamente quantità e sconto. Spunta 🗑️ per eliminare una riga, poi salva.')
         if st.button('Salva modifiche alle righe',type='primary',key=f'overview_inline_save_{code}',use_container_width=True):
