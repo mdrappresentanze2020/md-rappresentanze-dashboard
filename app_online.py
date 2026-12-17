@@ -5962,7 +5962,16 @@ def save_order_overview_adjustment(code,row_key,discount):
 
 def update_overview_quantity(code,agreement,product,qty,catalog):
     """Scrive sulle stesse tabelle delle quantità degli Addendum."""
-    if agreement=='HOME / SPLIT aggiuntivi':
+    if agreement=='Offerte Excel importate':
+        product_code=product.rsplit(' · ',1)[-1]
+        ensure_imported_offer_lines()
+        def op(connection):
+            with connection.session as session:
+                session.execute(text('UPDATE overview_imported_offer_lines SET quantity=:qty WHERE customer_code=:code AND product_code=:product'),
+                    {'qty':qty,'code':code,'product':product_code})
+                session.commit()
+        run_db_with_retry(op)
+    elif agreement=='HOME / SPLIT aggiuntivi':
         product_code=product.rsplit(' · ',1)[-1]
         if product_code not in catalog: raise ValueError('Codice HOME / SPLIT non trovato')
         save_addendum_extra_product(code,product_code,qty)
@@ -6001,6 +6010,17 @@ def addendum_order_overview_page(user):
             st.error('Cliente non associato.');return
     name=CLIENTS[code]['name']
     st.caption(name)
+    with st.expander('Importa prodotti da un’offerta Excel',expanded=False):
+        upload=st.file_uploader('Carica Excel esportato dalle offerte',type=['xlsx'],key=f'overview_offer_import_{code}')
+        if upload is not None:
+            try:
+                parsed=parse_offer_import_excel(upload)
+                st.caption(f'{len(parsed)} righe riconosciute. I codici già importati verranno aggiornati, senza cancellare gli Addendum.')
+                if st.button('Importa righe nel riepilogo',key=f'confirm_offer_import_{code}',type='primary'):
+                    save_imported_offer_lines(code,parsed)
+                    st.success('Prodotti importati.');st.rerun()
+            except Exception as exc:
+                st.error(f'Excel non valido: {exc}')
     try:
         catalog=cached_addendum_home_catalog()
         extra=load_addendum_extra_products(code)
@@ -6072,36 +6092,17 @@ def addendum_order_overview_page(user):
         price=float(product.get('list_price') or 0)
         all_rows.append({'Accordo':'HOME / SPLIT aggiuntivi','Prodotto':f"{product.get('model') or product.get('description') or product_code} · {product_code}",
             'Quantità':qty,'Valore / prezzo':euro(price),'Totale':euro(price*qty),'Sconto':'0,00% (listino)'})
-    # Modifica puntuale di righe già inserite, senza perdere la selezione corrente.
-    if all_rows:
-        with st.expander('Modifica / elimina righe del riepilogo',expanded=False):
-            labels={f"{i+1}. {r['Accordo']} | {r['Prodotto']}":i for i,r in enumerate(all_rows)}
-            selected_row=st.selectbox('Riga da modificare',list(labels),key=f'overview_edit_row_{code}')
-            row=all_rows[labels[selected_row]]
-            row_key=f"{row['Accordo']}|{row['Prodotto']}"
-            adjustments=load_order_overview_adjustments(code)
-            current_discount=str(row.get('Sconto','0')).replace('%','').replace(',','.')
-            try: original_discount=float(current_discount)
-            except (ValueError,TypeError): original_discount=0.0
-            with st.form(f'overview_edit_form_{code}_{labels[selected_row]}'):
-                new_qty=st.number_input('Quantità',min_value=0,step=1,value=int(row['Quantità']))
-                new_discount=st.number_input('Sconto riepilogo (%)',min_value=0.0,max_value=100.0,
-                    value=float(adjustments.get(row_key,original_discount)),step=0.5)
-                save_col,delete_col=st.columns(2)
-                save=save_col.form_submit_button('Salva modifiche',use_container_width=True)
-                delete=delete_col.form_submit_button('Elimina riga',use_container_width=True)
-            if save or delete:
-                try:
-                    update_overview_quantity(code,row['Accordo'],row['Prodotto'],0 if delete else int(new_qty),catalog)
-                    if not delete:
-                        save_order_overview_adjustment(code,row_key,float(new_discount))
-                    else:
-                        save_order_overview_adjustment(code,row_key,original_discount)
-                    st.success('Riga aggiornata.')
-                    st.rerun()
-                except Exception as exc:
-                    st.error(f'Impossibile aggiornare la riga: {exc}')
-            st.caption('Lo sconto modificato vale per questo riepilogo e il suo PDF; non cambia le condizioni contrattuali dell’Addendum.')
+    for imported in load_imported_offer_lines(code):
+        qty=int(imported['quantity'] or 0)
+        if qty<=0:
+            continue
+        price=float(imported['unit_price'] or 0)
+        disc=float(imported['discount_pct'] or 0)
+        net=price*(1-disc/100)
+        all_rows.append({'Accordo':'Offerte Excel importate',
+            'Prodotto':f"{imported['description'] or imported['model']} · {imported['product_code']}",
+            'Quantità':qty,'Sconto':f'{disc:.2f}%',
+            'Valore / prezzo':euro(net),'Totale':euro(net*qty)})
     adjustments=load_order_overview_adjustments(code) if all_rows else {}
     for row in all_rows:
         row_key=f"{row['Accordo']}|{row['Prodotto']}"
@@ -6129,19 +6130,51 @@ def addendum_order_overview_page(user):
             if column not in overview_df.columns:overview_df[column]='n.d.'
         overview_df['Sconto']=overview_df['Sconto'].fillna('n.d.')
         overview_df=overview_df[['Accordo','Prodotto','Quantità','Sconto','Valore / prezzo','Totale']]
-        styled_overview=(overview_df.style
-            .set_properties(**{'background-color':'#ffffff','color':'#172b3a','border-color':'#d5e6ef'})
-            .set_table_styles([{'selector':'th','props':[('background-color','#e1f2fb'),
-                               ('color','#173b50'),('font-weight','bold')]}]))
-        # Tabella HTML con colori espliciti: evita il tema grigio/scuro di st.dataframe.
-        st.markdown("""<style>
-        .addendum-overview {overflow-x:auto;border:1px solid #c9dce7;border-radius:9px;background:#fff;}
-        .addendum-overview table {border-collapse:collapse;width:100%;background:#fff;color:#173247;font-size:14px;}
-        .addendum-overview th {background:#e2f3fb!important;color:#163b50!important;text-align:left;padding:10px;border-bottom:1px solid #c9dce7;}
-        .addendum-overview td {background:#fff!important;color:#173247!important;padding:9px 10px;border-bottom:1px solid #e2edf2;}
-        .addendum-overview tr:nth-child(even) td {background:#f4faff!important;}
-        </style>""",unsafe_allow_html=True)
-        st.markdown('<div class="addendum-overview">'+overview_df.to_html(index=False,escape=True,border=0)+'</div>',unsafe_allow_html=True)
+        # Editor direttamente nelle righe: quantità e sconto modificabili.
+        # Il cestino è una casella per riga, confermata con Salva modifiche.
+        from decimal import Decimal
+        def pct_value(value):
+            try:return max(0.0,min(100.0,float(str(value).replace('%','').replace(',','.'))))
+            except (ValueError,TypeError):return 0.0
+        adjustment_map=load_order_overview_adjustments(code)
+        overview_df['Sconto (%)']=[float(adjustment_map.get(
+            f"{r['Accordo']}|{r['Prodotto']}",pct_value(r.get('Sconto')))) for r in all_rows]
+        overview_df['🗑️'] = False
+        editable=overview_df[['Accordo','Prodotto','Quantità','Sconto (%)','Valore / prezzo','Totale','🗑️']].copy()
+        edited=st.data_editor(editable,hide_index=True,use_container_width=True,
+            num_rows='fixed',key=f'overview_inline_editor_{code}',
+            disabled=['Accordo','Prodotto','Valore / prezzo','Totale'],
+            column_config={
+                'Quantità':st.column_config.NumberColumn('Quantità',min_value=0,step=1,format='%d'),
+                'Sconto (%)':st.column_config.NumberColumn('Sconto (%)',min_value=0.0,max_value=100.0,step=0.5,format='%.2f'),
+                '🗑️':st.column_config.CheckboxColumn('🗑️',help='Seleziona per eliminare la riga')})
+        st.caption('Modifica direttamente quantità e sconto. Spunta 🗑️ per eliminare una riga, poi salva.')
+        if st.button('Salva modifiche alle righe',type='primary',key=f'overview_inline_save_{code}',use_container_width=True):
+            changes=[]
+            for i,old in enumerate(all_rows):
+                new=edited.iloc[i]
+                qty=int(new['Quantità'])
+                discount=float(new['Sconto (%)'])
+                delete=bool(new['🗑️'])
+                key=f"{old['Accordo']}|{old['Prodotto']}"
+                original=float(adjustment_map.get(key,pct_value(old.get('Sconto'))))
+                if delete or qty!=int(old['Quantità']) or abs(discount-original)>0.0001:
+                    changes.append((old,0 if delete else qty,discount,delete,key))
+            if not changes:
+                st.info('Nessuna modifica da salvare.')
+            else:
+                completed=0
+                for old,qty,discount,delete,key in changes:
+                    try:
+                        update_overview_quantity(code,old['Accordo'],old['Prodotto'],qty,catalog)
+                        save_order_overview_adjustment(code,key,discount)
+                        completed+=1
+                    except Exception as exc:
+                        st.error(f"{old['Prodotto']}: {exc}")
+                if completed:
+                    st.success(f'{completed} righe aggiornate.')
+                    st.rerun()
+        st.caption('Gli sconti modificati valgono per il riepilogo e il PDF, non cambiano le condizioni contrattuali degli Addendum.')
     st.caption('Prezzi: sconto commerciale originario più eventuale beneficio in natura. Premi Q1 e annuali esclusi. Lo sconto indicato è quello commerciale prima degli omaggi.')
     pdf_rows=[{'Prodotto':f"{r['Accordo']} | {r['Prodotto']}",**{k:v for k,v in r.items() if k!='Prodotto'}} for r in all_rows]
     # Non rigenerare il PDF a ogni interazione con i menu a tendina.
@@ -7279,6 +7312,86 @@ def save_offer_data(offer_owner,reference,payload,offer_id=None,status='Bozza'):
             oid=session.execute(text("INSERT INTO saved_offers(customer_code,created_by,reference,payload_json,status) VALUES(:c,:u,:r,:p,:s) RETURNING id"),{'c':code,'u':username,'r':reference,'p':json.dumps(payload,ensure_ascii=False),'s':status}).scalar_one()
         session.commit(); return int(oid)
 
+def export_saved_offer_excel(reference, payload):
+    """XLSX interoperabile con il Riepilogo ordine Addendum."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+    wb=Workbook();ws=wb.active;ws.title='Prodotti'
+    ws.append(['Codice','Descrizione','Modello','Quantità','Prezzo unitario','Sconto %','Riferimento offerta'])
+    for r in payload.get('rows',[]):
+        if not isinstance(r,dict):continue
+        ws.append([str(r.get('code') or ''),str(r.get('description') or ''),str(r.get('model') or ''),
+                   int(float(r.get('qty') or 0)),float(r.get('price') or 0),
+                   float(r.get('line_discount') or 0),str(reference or '')])
+    for c in ws[1]:c.fill=PatternFill('solid',fgColor='DFF2FB');c.font=Font(bold=True,color='173B50')
+    for idx,width in enumerate((20,52,30,15,20,15,25),1):ws.column_dimensions[get_column_letter(idx)].width=width
+    ws.freeze_panes='A2';ws.auto_filter.ref=ws.dimensions
+    for row in ws.iter_rows(min_row=2):
+        row[4].number_format='#,##0.00 "€"';row[5].number_format='0.00"%"'
+    buffer=io.BytesIO();wb.save(buffer);return buffer.getvalue()
+
+
+def ensure_imported_offer_lines():
+    def op(connection):
+        with connection.session as session:
+            session.execute(text("""CREATE TABLE IF NOT EXISTS overview_imported_offer_lines (
+                customer_code TEXT NOT NULL, product_code TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
+                quantity INTEGER NOT NULL DEFAULT 0, unit_price NUMERIC NOT NULL DEFAULT 0,
+                discount_pct NUMERIC NOT NULL DEFAULT 0, reference TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY(customer_code,product_code))"""))
+            session.commit()
+    run_db_with_retry(op)
+
+
+def load_imported_offer_lines(code):
+    ensure_imported_offer_lines()
+    def op(connection):
+        with connection.session as session:
+            return [dict(r) for r in session.execute(text('SELECT * FROM overview_imported_offer_lines WHERE customer_code=:code ORDER BY product_code'),{'code':code}).mappings().all()]
+    return run_db_with_retry(op)
+
+
+def save_imported_offer_lines(code,items):
+    ensure_imported_offer_lines()
+    def op(connection):
+        with connection.session as session:
+            for item in items:
+                session.execute(text("""INSERT INTO overview_imported_offer_lines
+                    (customer_code,product_code,description,model,quantity,unit_price,discount_pct,reference)
+                    VALUES(:code,:product,:description,:model,:qty,:price,:discount,:reference)
+                    ON CONFLICT(customer_code,product_code) DO UPDATE SET
+                    description=EXCLUDED.description,model=EXCLUDED.model,
+                    quantity=EXCLUDED.quantity,unit_price=EXCLUDED.unit_price,
+                    discount_pct=EXCLUDED.discount_pct,reference=EXCLUDED.reference"""),
+                    {'code':code,'product':item['Codice'],'description':item['Descrizione'],
+                     'model':item['Modello'],'qty':item['Quantità'],'price':item['Prezzo unitario'],
+                     'discount':item['Sconto %'],'reference':item['Riferimento offerta']})
+            session.commit()
+    run_db_with_retry(op)
+
+
+def parse_offer_import_excel(file):
+    df=pd.read_excel(io.BytesIO(file.getvalue()),sheet_name='Prodotti',engine='openpyxl',dtype={'Codice':str})
+    required=['Codice','Descrizione','Modello','Quantità','Prezzo unitario','Sconto %','Riferimento offerta']
+    if not all(c in df.columns for c in required):
+        raise ValueError('Colonne Excel non compatibili. Esporta prima un’offerta dal portale.')
+    if len(df)>1000:raise ValueError('Massimo 1000 righe per importazione.')
+    result=[]
+    for _,r in df.iterrows():
+        product=str(r['Codice'] or '').strip()
+        if not product or product.lower()=='nan':continue
+        qty=int(float(r['Quantità'] or 0));price=float(r['Prezzo unitario'] or 0);discount=float(r['Sconto %'] or 0)
+        if qty<0 or price<0 or not 0<=discount<=100:raise ValueError(f'Valori non validi per {product}')
+        result.append({'Codice':product,'Descrizione':str(r['Descrizione'] if pd.notna(r['Descrizione']) else ''),
+            'Modello':str(r['Modello'] if pd.notna(r['Modello']) else ''),'Quantità':qty,
+            'Prezzo unitario':price,'Sconto %':discount,
+            'Riferimento offerta':str(r['Riferimento offerta'] if pd.notna(r['Riferimento offerta']) else '')})
+    if not result:raise ValueError('Nessuna riga prodotto valida.')
+    return result
+
+
 def offers_page(user,client_admin=False):
     ensure_offer_store(); code=str(user.get('customer_code','')).strip().upper()
     with db_connection().session as session: rows=session.execute(text("SELECT * FROM saved_offers WHERE customer_code=:c ORDER BY updated_at DESC"),{'c':code}).mappings().all()
@@ -7321,6 +7434,14 @@ def offers_page(user,client_admin=False):
         st.dataframe(light_table,use_container_width=True,hide_index=True)
     else:
         st.info('Nessuna riga prodotto da visualizzare.')
+    try:
+        excel_bytes=export_saved_offer_excel(rec.get('reference'),payload)
+        st.download_button('Esporta offerta in Excel',data=excel_bytes,
+            file_name=f"Offerta_{re.sub(r'[^A-Za-z0-9_-]+','_',str(rec.get('reference') or 'offerta'))}.xlsx",
+            mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            key=f'offer_excel_export_{oid}',use_container_width=True)
+    except Exception as exc:
+        st.error(f'Esportazione Excel non riuscita: {exc}')
     # Stampa dell'offerta archiviata: ricostruisce il PDF dai dati salvati,
     # senza modificare la bozza o i valori dell'archivio.
     try:
@@ -7388,6 +7509,7 @@ def admin_offers_archive_page(user):
     st.write(f'**Cliente:** {payload.get("customer_name","") or rec.get("customer_code","")}')
     st.write(f'**Stato:** {rec.get("status","")}')
     st.dataframe(light_table(pd.DataFrame(payload.get("rows",[]) or [])),use_container_width=True,hide_index=True)
+    st.download_button("Esporta offerta in Excel",data=export_saved_offer_excel(payload,rec.get("reference") or "offerta"),file_name=f"{rec.get('reference') or 'offerta'}.xlsx",mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key=f"admin_archive_excel_{oid}")
     if st.button("Apri e modifica",type="primary",key="admin_archive_edit"):
         st.session_state["admin_offer_completed"]=False; st.session_state["editing_offer_id"]=int(oid); st.session_state["offer_cart"]=payload.get("rows",[]) or []; st.session_state["editing_offer_data"]=payload; st.session_state["sidebar_selected_page"]="Crea offerta Admin"; st.rerun()
 
