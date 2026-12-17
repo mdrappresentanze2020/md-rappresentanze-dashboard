@@ -5941,18 +5941,33 @@ def addendum_order_overview_page(user):
         extra=load_addendum_extra_products(code)
     except Exception as exc:
         st.error(f'Impossibile caricare il catalogo: {exc}');return
-    with st.expander('Aggiungi prodotti HOME / SPLIT',expanded=False):
+    with st.expander('Aggiungi prodotti HOME / SPLIT',expanded=st.session_state.get(f'addendum_extra_open_{code}',False)):
         if not catalog:
             st.info('Il listino HOME / SPLIT non è ancora disponibile in Gestione listini ordini.')
         else:
-            options={f"{v.get('model') or v.get('description') or k} · {k}":k for k,v in sorted(catalog.items())}
-            with st.form(f'extra_addendum_{code}'):
-                selected_product=st.selectbox('Prodotto HOME / SPLIT',list(options),key=f'addendum_extra_select_{code}')
-                product_code=options[selected_product]
-                qty=st.number_input('Quantità',min_value=0,step=1,value=int(extra.get(product_code,0)),key=f'addendum_extra_qty_{code}')
-                if st.form_submit_button('Salva prodotto aggiuntivo',use_container_width=True):
-                    save_addendum_extra_product(code,product_code,int(qty))
-                    st.rerun()
+            # La famiglia è ricavata dal primo identificativo del modello, ad es. ILA1-Y.
+            # Rimane selezionata anche dopo il salvataggio del prodotto.
+            def family_of(item,product_code):
+                model=str(item.get('model') or item.get('description') or product_code).strip()
+                return model.split()[0].upper() if model else 'ALTRO'
+            families=sorted({family_of(v,k) for k,v in catalog.items()})
+            family_key=f'addendum_extra_family_{code}'
+            if st.session_state.get(family_key) not in families:
+                st.session_state[family_key]=families[0]
+            selected_family=st.selectbox('Famiglia prodotto',families,key=family_key)
+            options={f"{v.get('model') or v.get('description') or k} · {k}":k
+                     for k,v in sorted(catalog.items()) if family_of(v,k)==selected_family}
+            if options:
+                with st.form(f'extra_addendum_{code}'):
+                    selected_product=st.selectbox('Prodotto HOME / SPLIT',list(options),
+                        key=f'addendum_extra_select_{code}_{selected_family}')
+                    product_code=options[selected_product]
+                    qty=st.number_input('Quantità',min_value=0,step=1,
+                        value=int(extra.get(product_code,0)),key=f'addendum_extra_qty_{code}_{product_code}')
+                    if st.form_submit_button('Salva prodotto aggiuntivo',use_container_width=True):
+                        save_addendum_extra_product(code,product_code,int(qty))
+                        st.session_state[f'addendum_extra_open_{code}']=True
+                        st.rerun()
     # Sconto in natura: ripartisce il valore degli omaggi automatici sui pezzi
     # della stessa famiglia, senza considerare premi annuali o trimestrali.
     bonus_saved=load_addendum_bonus(code)
