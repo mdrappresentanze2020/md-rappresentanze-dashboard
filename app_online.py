@@ -3370,6 +3370,7 @@ def price_lists_admin_page():
             try:
                 with st.spinner('Importazione listino in corso...'):
                     count=import_order_price_list(catalog,uploaded)
+                cached_addendum_home_catalog.clear()
                 if count:
                     st.success(f'Importati {count} articoli nel catalogo {catalog}.')
                 else:
@@ -5923,6 +5924,12 @@ def save_addendum_extra_product(code,product_code,quantity):
     run_db_with_retry(operation)
 
 
+@st.cache_data(ttl=300,show_spinner=False)
+def cached_addendum_home_catalog():
+    """Listino condiviso: evita una query completa a ogni selezione o salvataggio."""
+    return load_order_price_list('HOME / SPLIT')
+
+
 def addendum_order_overview_page(user):
     st.title('Riepilogo ordine Addendum')
     st.caption('Vista d’insieme delle quantità salvate nei vari Addendum, con prodotti HOME / SPLIT aggiuntivi.')
@@ -5937,7 +5944,7 @@ def addendum_order_overview_page(user):
     name=CLIENTS[code]['name']
     st.caption(name)
     try:
-        catalog=load_order_price_list('HOME / SPLIT')
+        catalog=cached_addendum_home_catalog()
         extra=load_addendum_extra_products(code)
     except Exception as exc:
         st.error(f'Impossibile caricare il catalogo: {exc}');return
@@ -6030,12 +6037,23 @@ def addendum_order_overview_page(user):
         st.markdown('<div class="addendum-overview">'+overview_df.to_html(index=False,escape=True,border=0)+'</div>',unsafe_allow_html=True)
     st.caption('Prezzi: sconto commerciale originario più eventuale beneficio in natura. Premi Q1 e annuali esclusi. Lo sconto indicato è quello commerciale prima degli omaggi.')
     pdf_rows=[{'Prodotto':f"{r['Accordo']} | {r['Prodotto']}",**{k:v for k,v in r.items() if k!='Prodotto'}} for r in all_rows]
-    try:
-        pdf=build_agreement_print_pdf(name,code,'Riepilogo ordine Addendum',pdf_rows)
-        st.download_button('Stampa / scarica riepilogo ordine PDF',data=pdf,
-            file_name=f'Riepilogo_ordine_Addendum_{code}.pdf',mime='application/pdf',type='primary',use_container_width=True)
-    except Exception as exc:
-        st.error(f'Impossibile generare il PDF: {exc}')
+    # Non rigenerare il PDF a ogni interazione con i menu a tendina.
+    # Viene creato soltanto su richiesta esplicita.
+    pdf_key=f'addendum_overview_pdf_{code}'
+    import hashlib
+    rows_signature=hashlib.sha256(json.dumps(pdf_rows,sort_keys=True,ensure_ascii=False,default=str).encode('utf-8')).hexdigest()
+    if st.session_state.get(pdf_key+'_signature')!=rows_signature:
+        st.session_state.pop(pdf_key,None)
+    if st.button('Prepara PDF riepilogo ordine',key=f'prepare_addendum_pdf_{code}',use_container_width=True):
+        try:
+            st.session_state[pdf_key]=build_agreement_print_pdf(name,code,'Riepilogo ordine Addendum',pdf_rows)
+            st.session_state[pdf_key+'_signature']=rows_signature
+        except Exception as exc:
+            st.error(f'Impossibile generare il PDF: {exc}')
+    if st.session_state.get(pdf_key):
+        st.download_button('Scarica PDF riepilogo ordine',data=st.session_state[pdf_key],
+            file_name=f'Riepilogo_ordine_Addendum_{code}.pdf',mime='application/pdf',
+            type='primary',use_container_width=True,key=f'download_addendum_pdf_{code}')
 
 
 def commercial_agreements_hub(user):
