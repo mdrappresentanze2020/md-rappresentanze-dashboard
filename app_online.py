@@ -5687,6 +5687,35 @@ def build_agreement_print_pdf(customer_name, customer_code, agreement_name, rows
         ('VALIGN',(0,0),(-1,-1),'MIDDLE'),('TOPPADDING',(0,0),(-1,-1),7),
         ('BOTTOMPADDING',(0,0),(-1,-1),7),('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#f7fbfd')])]))
     story.append(t);story.append(Spacer(1,8*mm))
+    # Somma solo gli importi delle righe prodotto con quantità numerica.
+    # I valori di riferimento dell'accordo generale non sono ordini.
+    from decimal import Decimal, InvalidOperation
+    total_amount=Decimal('0')
+    counted=0
+    for row in rows:
+        if not isinstance(row.get('Quantità'), (int, float)) or row.get('Quantità', 0) <= 0:
+            continue
+        value=str(row.get('Totale','')).strip()
+        if not value.startswith('€'):
+            continue
+        normalized=value.replace('€','').replace(' ','').replace('.','').replace(',','.')
+        try:
+            total_amount+=Decimal(normalized)
+            counted+=1
+        except InvalidOperation:
+            continue
+    if agreement_name not in ('Accordo Commerciale 2027','Super Pre Split e Aqua F'):
+        formatted=f'{total_amount:,.2f}'.replace(',','X').replace('.',',').replace('X','.')
+        total_table=LongTable([[Paragraph('<b>TOTALE COMPLESSIVO</b>',styles['AgreementCell']),
+                                Paragraph('<b>'+escape('€ '+formatted)+'</b>',styles['AgreementCell'])]],
+                              colWidths=[139*mm,41*mm])
+        total_table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),pale),
+            ('BOX',(0,0),(-1,-1),0.8,blue),('TOPPADDING',(0,0),(-1,-1),10),
+            ('BOTTOMPADDING',(0,0),(-1,-1),10),('ALIGN',(1,0),(1,0),'RIGHT')]))
+        story.append(total_table)
+        if counted==0:
+            story.append(Paragraph('Nessuna quantità valorizzata: totale pari a zero.',styles['Normal']))
+        story.append(Spacer(1,8*mm))
     if agreement_name=='Accordo Commerciale 2027':
         notes=['Il fatturato NATIVE 2 concorre ai target premiabili solo per il canale distributivo offline.',
                'Le vendite tramite e-commerce, piattaforme digitali o marketplace terzi sono escluse dal monte fatturato utile ai premi.',
