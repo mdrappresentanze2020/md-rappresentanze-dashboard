@@ -6064,12 +6064,21 @@ def addendum_order_overview_page(user):
     saved_promo=load_addendum_orders(code)
     promo_products=addendum_products()
     gift_shares={}
-    for family,prefix in [('EDGE_F','EDGE_F_'),('AQUA_F','AQUA_F_')]:
-        family_codes=[p[0] for p in promo_products if p[0].startswith(prefix)]
-        family_qty=sum(int(saved_promo.get(k,{}).get('qty',0) or 0) for k in family_codes)
-        gift_info=bonus_saved.get(family,{})
-        gift_value=float(gift_info.get('qty',0) or 0)*float(gift_info.get('net',0) or 0)
-        gift_shares[family]=gift_value/family_qty if family_qty else 0.0
+    family_conditions={}
+    for family,prefix,threshold in [('EDGE_F','EDGE_F_',5),('AQUA_F','AQUA_F_',11)]:
+        family_products=[p for p in promo_products if p[0].startswith(prefix)]
+        family_qty=sum(int(saved_promo.get(p[0],{}).get('qty',0) or 0) for p in family_products)
+        qty_discount=edge_quantity_discount(family_qty) if family=='EDGE_F' else aqua_quantity_discount(family_qty)
+        extra=float(bonus_saved.get(family,{}).get('extra_discount',0) or 0) if extra_discount_allowed(code) else 0.0
+        net_by_code={p[0]:float(p[3])*.40*(1-extra/100)*(1-qty_discount/100) for p in family_products}
+        gifts=family_qty//threshold
+        if family=='EDGE_F':
+            gift_net=6443.0*.40*(1-extra/100)*(1-qty_discount/100)
+        else:
+            candidates=[net_by_code[p[0]] for p in family_products if int(saved_promo.get(p[0],{}).get('qty',0) or 0)>0]
+            gift_net=min(candidates) if candidates else 0.0
+        gift_shares[family]=gifts*gift_net/family_qty if family_qty else 0.0
+        family_conditions[family]={'extra':extra,'quantity':qty_discount,'nets':net_by_code}
     all_rows=[]
     evo_saved=load_addendum_orders(code)
     evo_catalog=[p for p in addendum_products() if p[0].startswith('WISAN_YME_')]
@@ -6097,14 +6106,19 @@ def addendum_order_overview_page(user):
                 label=str(row.get('Prodotto',''))
                 family='EDGE_F' if label.startswith('EDGE F') else ('AQUA_F' if label.startswith('AQUA F') else None)
                 if family:
-                    qty=int(row.get('Quantità',0) or 0)
-                    # Il prezzo base dell'Addendum è già al netto degli sconti commerciali.
-                    # La sola quota omaggio in natura viene sottratta per il riepilogo.
-                    from decimal import Decimal
-                    raw=str(row.get('Valore / prezzo','')).replace('€','').replace(' ','').replace('.','').replace(',','.')
-                    base_net=float(Decimal(raw))
-                    net=max(base_net-gift_shares.get(family,0.0),0.0)
-                    row={**row,'Valore / prezzo':euro(net),'Totale':euro(net*qty)}
+                    product_info=next((p for p in promo_products if p[1]==label),None)
+                    if product_info:
+                        qty=int(row['Quantità'])
+                        cond=family_conditions[family]
+                        base=float(product_info[3])*.40
+                        net_before_gift=cond['nets'][product_info[0]]
+                        gift=gift_shares[family]
+                        effective=max(net_before_gift-gift,0)
+                        combined=100*(1-(1-cond['extra']/100)*(1-cond['quantity']/100))
+                        row={**row,'Sconto':f'{combined:.2f}%',
+                             'Extra sconto':f"{cond['extra']:.2f}%",'Sconto quantità':f"{cond['quantity']:.0f}%",
+                             'Omaggio / pz':gift,'Base netto':base,
+                             'Valore / prezzo':euro(effective),'Totale':euro(effective*qty)}
             all_rows.append({'Accordo':choice,**row})
     for imported in load_imported_offer_lines(code):
         qty=int(imported['quantity'] or 0)
@@ -6135,8 +6149,8 @@ def addendum_order_overview_page(user):
             try:
                 original=float(old_discount)
                 if original>=100: continue
-                list_price=parse_eur(row['Valore / prezzo'])/(1-original/100)
-                net=list_price*(1-adjustments[row_key]/100)
+                list_price=float(row['Base netto']) if 'Base netto' in row else parse_eur(row['Valore / prezzo'])/(1-original/100)
+                net=max(list_price*(1-adjustments[row_key]/100)-float(row.get('Omaggio / pz',0)),0)
                 row['Sconto']=f"{adjustments[row_key]:.2f}%"
                 row['Valore / prezzo']=euro(net)
                 row['Totale']=euro(net*int(row['Quantità']))
@@ -6172,7 +6186,7 @@ def addendum_order_overview_page(user):
             with st.container():
                 c_name,c_qty,c_disc,c_price,c_total,c_del=st.columns([4.0,1.15,1.15,1.35,1.35,.65],gap='small')
                 with c_name:
-                    st.markdown(f"**{row['Prodotto']}** · {row['Accordo']}" + (f" · Sconto quantità {row['Sconto quantità']}" if row.get('Sconto quantità') else ''))
+                    st.markdown(f"**{row['Prodotto']}** · {row['Accordo']}" + (f" · Sconto quantità {row['Sconto quantità']}" if row.get('Sconto quantità') else '') + (f" · Extra {row['Extra sconto']}" if row.get('Extra sconto') else '') + (f" · Omaggio {euro(row['Omaggio / pz'])}/pz" if row.get('Omaggio / pz') else ''))
                 with c_qty:
                     edited.at[i,'Quantità']=st.number_input('Quantità',label_visibility='collapsed',min_value=0,value=int(row['Quantità']),step=1,key=f'ov_qty_{code}_{i}')
                 with c_disc:
@@ -6183,9 +6197,9 @@ def addendum_order_overview_page(user):
                     return float(str(value).replace('€','').replace(' ','').replace('.','').replace(',','.'))
                 old_discount=pct_value(row.get('Sconto'))
                 current_net=_euro_number(row['Valore / prezzo'])
-                base_price=current_net/(1-old_discount/100) if old_discount < 100 else current_net
+                base_price=float(row['Base netto']) if 'Base netto' in row else current_net/(1-old_discount/100) if old_discount < 100 else current_net
                 new_discount=float(edited.at[i,'Sconto (%)'])
-                new_net=base_price*(1-new_discount/100)
+                new_net=max(base_price*(1-new_discount/100)-float(row.get('Omaggio / pz',0)),0)
                 new_qty=int(edited.at[i,'Quantità'])
                 with c_price: st.markdown(euro(new_net))
                 with c_total: st.markdown(euro(new_net*new_qty))
@@ -6267,6 +6281,18 @@ def addendum_order_overview_page(user):
                     'Totale programmato':euro(progress),'Scostamento':euro(progress-target),
                     'Target raggiunto':'Sì' if reached else 'No',
                     'Premio Q1 10% potenziale':euro(q1_program*.10 if reached else 0)})
+            st.markdown('**Programmazione modificabile Q1 / Q2**')
+            with st.form(f'overview_targets_program_{code}'):
+                new_programs={}
+                for fam,label in [('SPLIT','SPLIT'),('AQUA_F','AQUA F')]:
+                    p1,p2,p3=st.columns([2,2,2])
+                    p1.markdown(f'**{label}**')
+                    q1=p2.number_input(f'Programmato Q1 {label}',min_value=0.0,value=float(programs.get(fam,{}).get('q1',0) or 0),step=100.0,key=f'ov_prog_q1_{code}_{fam}')
+                    q2=p3.number_input(f'Programmato Q2 {label}',min_value=0.0,value=float(programs.get(fam,{}).get('q2',0) or 0),step=100.0,key=f'ov_prog_q2_{code}_{fam}')
+                    new_programs[fam]={'q1':q1,'q2':q2}
+                if st.form_submit_button('Salva programmazione Q1 / Q2',use_container_width=True):
+                    save_superpre_program(code,new_programs)
+                    st.rerun()
             st.dataframe(light_table(pd.DataFrame(comparisons)),hide_index=True,use_container_width=True)
             hs=catalogs[catalogs['Catalogo'].astype(str).str.strip().str.casefold().isin(['home','split'])]
             current_q1=float((hs['Spedito Q1']+hs['Da Spedire Q1']).sum())
@@ -6274,6 +6300,8 @@ def addendum_order_overview_page(user):
             agreement=load_commercial_agreement(code)
             locked=bool(agreement.get('snapshot_locked',False))
             target_q1=float(agreement.get('baseline_q1_2026',0) or 0) if locked else current_q1
+            st.caption('Simulazione Fatto Q1: modificabile senza alterare il fatturato originale.')
+            current_q1=st.number_input('Fatto Q1 da confrontare',min_value=0.0,value=float(current_q1),step=100.0,key=f'overview_actual_q1_{code}')
             reached_q1=target_q1>0 and current_q1>=target_q1
             eligible=current_year>=50000
             premium=current_q1*.03 if reached_q1 and eligible else 0.0
