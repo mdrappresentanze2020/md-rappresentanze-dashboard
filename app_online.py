@@ -5703,56 +5703,78 @@ def set_commercial_agreement_document_status(customer_code,agreement_key,status)
     run_db_with_retry(operation)
 
 def commercial_agreement_documents_panel(user):
-    st.subheader('Documenti da scaricare e firmare')
-    st.caption('Scarica il PDF assegnato, compilalo e firmalo, quindi ricaricalo in formato PDF.')
-    is_admin=user.get('role')=='admin'
-    if is_admin:
-        labels={f"{data.get('name',code)} · {code}":code for code,data in CLIENTS.items()}
-        selected=st.selectbox('Cliente per gestione documenti',list(labels),key='agreement_docs_client')
-        customer_code=labels[selected]
-    else:
-        customer_code=str(user.get('customer_code') or user.get('code') or '').strip().upper()
-    if not customer_code:
-        st.info('Nessun codice cliente disponibile.'); return
-    records=load_commercial_agreement_documents(customer_code)
-    if is_admin:
-        with st.expander('Assegna documenti al cliente',expanded=True):
-            for key,title,filename,payload in COMMERCIAL_AGREEMENT_PDFS:
-                current=bool(records.get(key,{}).get('assigned',False))
-                value=st.checkbox(title,value=current,key=f'assign_doc_{customer_code}_{key}')
-                if value!=current:
-                    assign_commercial_agreement_document(customer_code,key,value); st.rerun()
-    records=load_commercial_agreement_documents(customer_code)
-    shown=0
-    for key,title,filename,payload in COMMERCIAL_AGREEMENT_PDFS:
-        row=records.get(key,{})
-        if not (is_admin or row.get('assigned')): continue
-        shown+=1
-        status=row.get('status') or 'Da completare'
-        with st.container(border=True):
-            c1,c2=st.columns([3,1])
-            c1.markdown(f'**{title}**')
-            c2.markdown(f'`{status}`')
-            pdf_bytes=base64.b64decode(payload)
-            st.download_button('Scarica PDF da compilare',data=pdf_bytes,file_name=filename,mime='application/pdf',key=f'download_agreement_{customer_code}_{key}',use_container_width=True)
-            signed=row.get('signed_pdf')
-            if signed:
-                signed_bytes=bytes(signed)
-                st.download_button('Scarica PDF firmato',data=signed_bytes,file_name=row.get('signed_filename') or f'{key}_firmato.pdf',mime='application/pdf',key=f'download_signed_{customer_code}_{key}',use_container_width=True)
-            if not is_admin:
-                uploaded=st.file_uploader('Carica il PDF compilato e firmato',type=['pdf'],key=f'upload_agreement_{customer_code}_{key}')
-                if uploaded and st.button('Conferma caricamento',type='primary',use_container_width=True,key=f'confirm_agreement_{customer_code}_{key}'):
-                    upload_signed_commercial_agreement(customer_code,key,uploaded.name,uploaded.getvalue()); st.success('PDF firmato caricato correttamente.'); st.rerun()
-            elif signed:
-                status_choice=st.selectbox('Stato verifica',['Caricato dal cliente','Approvato','Da correggere'],index=['Caricato dal cliente','Approvato','Da correggere'].index(status) if status in ['Caricato dal cliente','Approvato','Da correggere'] else 0,key=f'status_agreement_{customer_code}_{key}')
-                if status_choice!=status:
-                    set_commercial_agreement_document_status(customer_code,key,status_choice); st.rerun()
-    if not shown: st.info('Nessun documento commerciale assegnato.')
+    """PDF commerciali compatti, accessibili solo nell'area Accordi commerciali."""
+    is_admin = user.get('role') == 'admin'
+    with st.expander('PDF contratti commerciali', expanded=False):
+        st.caption('Apri solo il documento necessario per scaricarlo o gestire il PDF firmato.')
+        if is_admin:
+            labels = {f"{data.get('name', code)} · {code}": code for code, data in CLIENTS.items()}
+            if not labels:
+                st.info('Nessun cliente disponibile.')
+                return
+            # Primo livello di raggruppamento: cliente, senza caricare tutti i PDF di tutti i clienti.
+            with st.expander('Seleziona cliente', expanded=True):
+                selected = st.selectbox('Cliente', list(labels), key='agreement_docs_client')
+                customer_code = labels[selected]
+        else:
+            customer_code = str(user.get('customer_code') or user.get('code') or '').strip().upper()
+        if not customer_code:
+            st.info('Nessun codice cliente disponibile.')
+            return
+
+        records = load_commercial_agreement_documents(customer_code)
+        if is_admin:
+            with st.expander('Assegna documenti al cliente', expanded=False):
+                for key, title, filename, payload in COMMERCIAL_AGREEMENT_PDFS:
+                    current = bool(records.get(key, {}).get('assigned', False))
+                    value = st.checkbox(title, value=current, key=f'assign_doc_{customer_code}_{key}')
+                    if value != current:
+                        assign_commercial_agreement_document(customer_code, key, value)
+                        st.rerun()
+
+        shown = 0
+        for key, title, filename, payload in COMMERCIAL_AGREEMENT_PDFS:
+            row = records.get(key, {})
+            if not (is_admin or row.get('assigned')):
+                continue
+            shown += 1
+            status = row.get('status') or 'Da completare'
+            # Secondo livello: un menu a tendina per ogni PDF.
+            with st.expander(f'{title}  |  {status}', expanded=False):
+                pdf_bytes = base64.b64decode(payload)
+                st.download_button('Scarica PDF da compilare', data=pdf_bytes, file_name=filename,
+                                   mime='application/pdf', key=f'download_agreement_{customer_code}_{key}',
+                                   use_container_width=True)
+                signed = row.get('signed_pdf')
+                if signed:
+                    st.download_button('Scarica PDF firmato', data=bytes(signed),
+                                       file_name=row.get('signed_filename') or f'{key}_firmato.pdf',
+                                       mime='application/pdf', key=f'download_signed_{customer_code}_{key}',
+                                       use_container_width=True)
+                if not is_admin:
+                    uploaded = st.file_uploader('Carica il PDF compilato e firmato', type=['pdf'],
+                                                key=f'upload_agreement_{customer_code}_{key}')
+                    if uploaded and st.button('Conferma caricamento', type='primary',
+                                              use_container_width=True,
+                                              key=f'confirm_agreement_{customer_code}_{key}'):
+                        upload_signed_commercial_agreement(customer_code, key, uploaded.name, uploaded.getvalue())
+                        st.success('PDF firmato caricato correttamente.')
+                        st.rerun()
+                elif signed:
+                    options = ['Caricato dal cliente', 'Approvato', 'Da correggere']
+                    status_choice = st.selectbox('Stato verifica', options,
+                                                 index=options.index(status) if status in options else 0,
+                                                 key=f'agreement_status_{customer_code}_{key}')
+                    if status_choice != status:
+                        set_commercial_agreement_document_status(customer_code, key, status_choice)
+                        st.rerun()
+        if not shown:
+            st.info('Nessun documento commerciale assegnato.')
     st.divider()
 
 def commercial_agreements_hub(user):
-    commercial_agreement_documents_panel(user)
     st.title("Accordi commerciali")
+    commercial_agreement_documents_panel(user)
     agreements={
         "Promo EDGE e AQUA":("addendum","promo"),
         "EDGE EVO 2.0":("addendum","evo"),
