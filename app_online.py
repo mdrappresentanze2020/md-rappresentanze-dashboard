@@ -6141,6 +6141,15 @@ def addendum_order_overview_page(user):
             f"{r['Accordo']}|{r['Prodotto']}",pct_value(r.get('Sconto')))) for r in all_rows]
         overview_df['🗑️'] = False
         editable=overview_df[['Accordo','Prodotto','Quantità','Sconto (%)','Valore / prezzo','Totale','🗑️']].copy()
+        # Tema chiaro del riepilogo, incluso il canvas Glide del data editor.
+        st.markdown("""<style>
+        div[data-testid="stDataEditor"] {color-scheme:light!important;background:#fff!important;border:1px solid #c9e2ed!important;border-radius:9px!important}
+        div[data-testid="stDataEditor"] [data-testid="stDataFrameResizable"] {background:#fff!important;color:#172b39!important}
+        div[data-testid="stDataEditor"] [class*="glideDataEditor"],div[data-testid="stDataEditor"] [class*="gdg"] {background:#fff!important;color:#172b39!important}
+        div[data-testid="stDataEditor"] [role="columnheader"] {background:#e2f3fb!important;color:#183a4b!important}
+        div[data-testid="stDataEditor"] [role="gridcell"] {background:#fff!important;color:#172b39!important;border-color:#d6e6ef!important}
+        div[data-testid="stDataEditor"] input {background:#fff!important;color:#172b39!important}
+        </style>""",unsafe_allow_html=True)
         edited=st.data_editor(editable,hide_index=True,use_container_width=True,
             num_rows='fixed',key=f'overview_inline_editor_{code}',
             disabled=['Accordo','Prodotto','Valore / prezzo','Totale'],
