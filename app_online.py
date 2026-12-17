@@ -7097,7 +7097,48 @@ def offers_page(user,client_admin=False):
     st.title('Offerte cliente' if client_admin else 'Le mie offerte')
     if not rows: st.info('Nessuna offerta salvata.'); return
     options={r['id']:f"{r['reference']} - {r['status']} - {r['updated_at']}" for r in rows}; oid=st.selectbox('Offerta',list(options),format_func=lambda x:options[x]); rec=next(r for r in rows if r['id']==oid); payload=json.loads(rec['payload_json'])
-    st.write(f"**Stato:** {rec['status']}"); st.dataframe(pd.DataFrame(payload.get('rows',[])),use_container_width=True,hide_index=True)
+    st.write(f"**Stato:** {rec['status']}")
+    # Vista commerciale pulita: i dati tecnici rimangono nel payload per il PDF,
+    # ma non si mostrano colonne diagnostiche o strutture JSON in archivio.
+    archived_df=pd.DataFrame(payload.get('rows',[]))
+    display_fields=[('code','Codice'),('description','Descrizione'),('model','Modello'),
+                    ('price','Listino (€)'),('qty','Quantità'),('line_discount','Sconto (%)')]
+    available=[(field,label) for field,label in display_fields if field in archived_df.columns]
+    if available:
+        display_df=archived_df[[field for field,_ in available]].copy()
+        display_df.columns=[label for _,label in available]
+        light_table=(display_df.style
+            .set_properties(**{'background-color':'#ffffff','color':'#182b38','border-color':'#d5e6ef'})
+            .set_table_styles([{'selector':'th','props':[('background-color','#dff2fb'),
+                              ('color','#14364a'),('font-weight','bold')]}]))
+        st.dataframe(light_table,use_container_width=True,hide_index=True)
+    else:
+        st.info('Nessuna riga prodotto da visualizzare.')
+    # Stampa dell'offerta archiviata: ricostruisce il PDF dai dati salvati,
+    # senza modificare la bozza o i valori dell'archivio.
+    try:
+        archived_rows=payload.get('rows') or []
+        if archived_rows:
+            archived_pdf=build_offer_pdf(
+                payload.get('customer_name') or CLIENTS.get(code,{}).get('name',code),
+                payload.get('customer_address') or '',
+                str(rec.get('reference') or ''),
+                payload.get('notes') or '', archived_rows,
+                float(payload.get('discount1') or 0),float(payload.get('discount2') or 0),
+                float(payload.get('transport') or 0),float(payload.get('mif') or 0),
+                float(payload.get('discount3') or 0),float(payload.get('discount4') or 0),
+                float(payload.get('discount5') or 0),float(payload.get('markup') or 0))
+            if archived_pdf:
+                safe_ref=re.sub(r'[^A-Za-z0-9_-]+','_',str(rec.get('reference') or 'offerta'))
+                st.download_button('Stampa / scarica PDF offerta archiviata',data=archived_pdf,
+                    file_name=f'{safe_ref}.pdf',mime='application/pdf',type='primary',
+                    key=f'archived_offer_pdf_{oid}',use_container_width=True)
+            else:
+                st.warning('Generazione PDF non disponibile.')
+        else:
+            st.info('Questa offerta non contiene righe da stampare.')
+    except Exception as exc:
+        st.error(f'Impossibile stampare l’offerta archiviata: {exc}')
     if st.button('Apri e modifica'):
         st.session_state['editing_offer_id']=oid; st.session_state['offer_cart']=payload.get('rows',[]); st.session_state['editing_offer_data']=payload; st.session_state['sidebar_selected_page']='Crea offerta'; st.rerun()
     if not client_admin and rec['status'] in {'Bozza','In modifica'} and st.button('Invia all Admin cliente'):
@@ -7155,8 +7196,13 @@ def offer_customer_identity(user):
     return code,name
 
 def user_offer_page(user):
-    if user.get("role")!="availability_only":
-        st.error("Sezione disponibile soltanto negli accessi USER."); st.stop()
+    # USER e Admin cliente possono creare offerte per il proprio codice cliente.
+    # L'Admin generale mantiene il proprio modulo separato.
+    if user.get("role")=="admin":
+        st.error("Per l'Admin generale utilizzare Crea offerta Admin."); st.stop()
+    customer_code_check, _ = offer_customer_identity(user)
+    if not customer_code_check or customer_code_check not in CLIENTS:
+        st.error("Account senza cliente associato: impossibile creare offerte."); st.stop()
     st.title("Crea offerta")
     st.caption("Seleziona i prodotti, applica gli sconti e genera il PDF con i soli prezzi netti.")
     try: df=parse_offer_price_list(current_price_list_bytes())
