@@ -2877,6 +2877,26 @@ def benefits_summary_page(user):
             rows.append({"Accordo":"EDGE EVO 2.0","Famiglia":"EDGE EVO 2.0","Prodotto":label.replace("EDGE EVO 2.0 · ",""),"Quantità":qty,"Listino":euro(base),"Extra sconto":f"{evo_manual:.2f}%".replace(".",","),"Sconto quantità":f"{evo_qdisc:.0f}%","Beneficio omaggio / pz":euro(0),"Netto effettivo / pz":euro(net),"Totale netto":euro(qty*net)})
             total_products+=qty*net
 
+    with st.expander('Modifica quantità Bilico (sincronizzate con Accordi commerciali)', expanded=False):
+        bilico_current = load_bilico(code)
+        with st.form(f'benefits_bilico_edit_{code}'):
+            bilico_updates = {}
+            for line, title in [('EZCOOL', 'EZCool'), ('CRISTALLO2', 'Cristallo 2')]:
+                st.markdown(f'**{title}**')
+                cols = st.columns(4)
+                for idx, size in enumerate(('27M', '35M', '53M', '70M')):
+                    with cols[idx]:
+                        bilico_updates[(line, size)] = st.number_input(
+                            f'{title} {size}', min_value=0, step=1,
+                            value=int(bilico_current.get((line, size), 0)),
+                            key=f'benefits_bilico_{code}_{line}_{size}')
+            if st.form_submit_button('Salva e sincronizza Bilico', use_container_width=True):
+                saved_discounts = {line: float(bilico_current.get((line, 'EXTRA_DISCOUNT'), 0) or 0)
+                                   for line in ('EZCOOL', 'CRISTALLO2')}
+                save_bilico(code, bilico_updates, saved_discounts)
+                for line, size in bilico_updates:
+                    st.session_state.pop(f'bilico_{code}_{line}_{size}', None)
+                st.rerun()
     bilico=load_bilico(code)
     lines={"EZCOOL":[("27M",234.0),("35M",251.0),("53M",450.0),("70M",549.0)],"CRISTALLO2":[("27M",377.0),("35M",397.0),("53M",632.0),("70M",765.0)]}
     for family,sizes in lines.items():
@@ -2887,6 +2907,21 @@ def benefits_summary_page(user):
                 rows.append({"Accordo":"Sconto Bilico","Famiglia":family,"Prodotto":size,"Quantità":qty,"Listino":euro(base),"Extra sconto":f"{extra:.2f}%".replace(".",","),"Sconto quantità":"-","Beneficio omaggio / pz":euro(0),"Netto effettivo / pz":euro(net),"Totale netto":euro(qty*net)})
                 total_products+=qty*net
 
+    # Modifica bidirezionale: usa la stessa tabella DB dell'Addendum NATIVE 2.
+    with st.expander('Modifica quantità NATIVE 2 (sincronizzate con Accordi commerciali)', expanded=False):
+        native_current = load_native(code)
+        with st.form(f'benefits_native_edit_{code}'):
+            native_updates = {}
+            cols_native = st.columns(4)
+            for idx, size in enumerate(('27M', '35M', '53M', '70M')):
+                with cols_native[idx]:
+                    native_updates[size] = st.number_input(size, min_value=0, step=1,
+                        value=int(native_current.get(size, 0)), key=f'benefits_native_{code}_{size}')
+            if st.form_submit_button('Salva e sincronizza NATIVE 2', use_container_width=True):
+                save_native(code, native_updates, float(native_current.get('EXTRA_DISCOUNT', 0) or 0))
+                for size in native_updates:
+                    st.session_state.pop(f'native_qty_{code}_{size}', None)
+                st.rerun()
     native=load_native(code); native_extra=float(native.get("EXTRA_DISCOUNT",0) or 0) if extra_discount_allowed(code) else 0.0
     for size,base in [("27M",213.0),("35M",237.0),("53M",441.0),("70M",537.0)]:
         qty=int(native.get(size,0)); net=base*(1-native_extra/100)
@@ -5641,14 +5676,14 @@ def agreement_pdf_footer(user, agreement_name, code):
     customer_name=CLIENTS.get(code,{}).get('name',code)
     rows=agreement_order_rows(agreement_name,code)
     st.divider()
-    st.markdown('### Modello ordine')
+    st.markdown('### PDF accordo commerciale')
     if not rows:
         st.caption('Inserisci e salva le quantità dell’accordo. Il PDF conterrà soltanto le righe effettivamente valorizzate.')
         return
     pdf=build_agreement_order_pdf(customer_name,code,agreement_name,rows)
     if pdf:
         safe_name=re.sub(r'[^A-Za-z0-9_-]+','_',agreement_name).strip('_') or 'accordo'
-        st.download_button('Scarica PDF modello ordine',data=pdf,file_name=f'Modello_ordine_{safe_name}_{code}.pdf',mime='application/pdf',type='primary',key=f'agreement_pdf_footer_{safe_name}_{code}')
+        st.download_button('Scarica PDF accordo',data=pdf,file_name=f'Accordo_{safe_name}_{code}.pdf',mime='application/pdf',type='primary',key=f'agreement_pdf_footer_{safe_name}_{code}')
 
 
 def ensure_commercial_agreement_documents_table():
@@ -5773,8 +5808,7 @@ def commercial_agreement_documents_panel(user):
     st.divider()
 
 def commercial_agreements_hub(user):
-    st.title("Accordi commerciali")
-    commercial_agreement_documents_panel(user)
+    # I PDF contratti sono nella voce dedicata del menu laterale, non negli Addendum.
     agreements={
         "Promo EDGE e AQUA":("addendum","promo"),
         "EDGE EVO 2.0":("addendum","evo"),
@@ -7573,6 +7607,9 @@ with st.sidebar:
                         st.session_state["sidebar_agreement_choice"]=agreement_name
                         st.session_state["sidebar_selected_page"]="Accordi commerciali"
                         st.rerun()
+                if st.button('PDF contratti commerciali', key='open_contract_documents', use_container_width=True):
+                    st.session_state['sidebar_selected_page'] = 'PDF contratti commerciali'
+                    st.rerun()
             else:
                 for item in group_pages:
                     if st.button(item,key=f"nav_{group_name}_{item}",use_container_width=True):
@@ -7615,6 +7652,10 @@ if page=="Gestione PDF conferme": order_pdfs_page();st.stop()
 if page in {"Gestione News","News e comunicazioni"}: commercial_news_page(user);st.stop()
 if page=="Richiesta appuntamento": appointment_requests_page(user);st.stop()
 if page=="Riepilogo vantaggi": benefits_summary_page(user);st.stop()
+if page=="PDF contratti commerciali":
+    st.title('PDF contratti commerciali')
+    commercial_agreement_documents_panel(user)
+    st.stop()
 if page=="Accordi commerciali": commercial_agreements_hub(user);st.stop()
 if user.get("role")=="admin":
     admin_dashboard();st.stop()
