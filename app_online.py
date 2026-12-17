@@ -5700,7 +5700,7 @@ def build_agreement_print_pdf(customer_name, customer_code, agreement_name, rows
     total_amount=Decimal('0')
     counted=0
     for row in rows:
-        if not isinstance(row.get('Quantità'), (int, float)) or row.get('Quantità', 0) <= 0:
+        if str(row.get('Prodotto','')).startswith('TOTALE ') or not isinstance(row.get('Quantità'), (int, float)) or row.get('Quantità', 0) <= 0:
             continue
         value=str(row.get('Totale','')).strip()
         if not value.startswith('€'):
@@ -6229,17 +6229,70 @@ def addendum_order_overview_page(user):
     def _money_value(value):
         return float(str(value).replace('€','').replace(' ','').replace('.','').replace(',','.'))
     totals_by_family={k:0.0 for k in ('EDGE F','AQUA','EDGE','SPLIT')}
+    quantities_by_family={k:0 for k in totals_by_family}
     for r in all_rows:
         try: totals_by_family[_family_group(r)]+=_money_value(r['Totale'])
+        except (ValueError,TypeError,KeyError): pass
+        try: quantities_by_family[_family_group(r)]+=int(r.get('Quantità',0) or 0)
         except (ValueError,TypeError,KeyError): pass
     st.markdown('#### Totali per famiglia')
     family_cols=st.columns(4)
     for col,(family,amount) in zip(family_cols,totals_by_family.items()):
-        col.metric('Totale '+family,euro(amount))
-    st.metric('Totale complessivo ordine',euro(sum(totals_by_family.values())))
+        col.metric('Totale '+family,euro(amount),delta=f"{quantities_by_family[family]} pezzi",delta_color='off')
+    st.metric('Totale complessivo ordine',euro(sum(totals_by_family.values())),delta=f"{sum(quantities_by_family.values())} pezzi",delta_color='off')
+    # Raffronto informativo con i target delle pagine accordi (premi esclusi dai prezzi).
+    st.markdown('#### Raffronto target Q1 e pre-stagionali')
+    try:
+        record=load_file(code)
+        if record:
+            parsed=read_export(io.BytesIO(bytes(record['content'])))
+            source=parsed[0] if isinstance(parsed,tuple) else parsed
+            catalogs=source[source['Livello']=='catalog']
+            families_data=source[source['Livello']=='family']
+            split=catalogs[catalogs['Catalogo'].astype(str).str.strip().str.casefold()=='split']
+            aqua=families_data[families_data['Famiglia Prodotto'].astype(str).str.contains('aqua',case=False,na=False)]
+            programs=load_superpre_values(code)
+            comparisons=[]
+            for family,label,subset in [('SPLIT','SPLIT',split),('AQUA_F','AQUA F',aqua)]:
+                q1_actual=float((subset['Spedito Q1']+subset['Da Spedire Q1']).sum())
+                q2_actual=float((subset['Spedito Q2']+subset['Da Spedire Q2']).sum())
+                target=q1_actual+q2_actual
+                q1_program=float(programs.get(family,{}).get('q1',0) or 0)
+                q2_program=float(programs.get(family,{}).get('q2',0) or 0)
+                progress=q1_program+q2_program
+                reached=target>0 and round(progress)>=round(target)
+                comparisons.append({'Famiglia':label,'Target H1':euro(target),
+                    'Fatto Q1':euro(q1_actual),'Fatto Q2':euro(q2_actual),
+                    'Programmato Q1':euro(q1_program),'Programmato Q2':euro(q2_program),
+                    'Totale programmato':euro(progress),'Scostamento':euro(progress-target),
+                    'Target raggiunto':'Sì' if reached else 'No',
+                    'Premio Q1 10% potenziale':euro(q1_program*.10 if reached else 0)})
+            st.dataframe(light_table(pd.DataFrame(comparisons)),hide_index=True,use_container_width=True)
+            hs=catalogs[catalogs['Catalogo'].astype(str).str.strip().str.casefold().isin(['home','split'])]
+            current_q1=float((hs['Spedito Q1']+hs['Da Spedire Q1']).sum())
+            current_year=float(hs['Totale Complessivo'].sum())
+            agreement=load_commercial_agreement(code)
+            locked=bool(agreement.get('snapshot_locked',False))
+            target_q1=float(agreement.get('baseline_q1_2026',0) or 0) if locked else current_q1
+            reached_q1=target_q1>0 and current_q1>=target_q1
+            eligible=current_year>=50000
+            premium=current_q1*.03 if reached_q1 and eligible else 0.0
+            st.markdown('**Target trimestrale Q1 · 3% HOME / SPLIT / FANCOIL**')
+            a,b,c,d=st.columns(4)
+            a.metric('Target Q1',euro(target_q1))
+            b.metric('Fatto Q1',euro(current_q1))
+            c.metric('Avanzamento',f'{current_q1/target_q1*100:.1f}%' if target_q1 else 'n.d.')
+            d.metric('Premio Q1 3% stimato',euro(premium))
+            st.caption('Il premio Q1 è informativo e non riduce il prezzo dell’ordine. Calcolo secondo i dati HOME/SPLIT disponibili nell’accordo; FANCOIL è incluso solo se presente nel perimetro dei dati di origine.')
+            if not locked: st.caption('Target Q1 provvisorio: snapshot 2026 non ancora fissato dall’Admin.')
+        else:
+            st.info('File cliente non disponibile: impossibile recuperare i target Q1.')
+    except Exception as exc:
+        st.warning(f'Raffronto target non disponibile: {exc}')
+
     pdf_rows=[{'Prodotto':f"{r['Accordo']} | {r['Prodotto']}",**{k:v for k,v in r.items() if k!='Prodotto'}} for r in all_rows]
     # Righe riepilogative nel PDF: quantità non numerica per evitare doppi conteggi.
-    pdf_rows += [{'Prodotto':'TOTALE '+family,'Quantità':'-','Valore / prezzo':'','Sconto':'','Totale':euro(amount)}
+    pdf_rows += [{'Prodotto':'TOTALE '+family,'Quantità':quantities_by_family[family],'Valore / prezzo':'','Sconto':'','Totale':euro(amount)}
                  for family,amount in totals_by_family.items()]
 
     # Non rigenerare il PDF a ogni interazione con i menu a tendina.
