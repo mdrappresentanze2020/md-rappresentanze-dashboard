@@ -6174,7 +6174,7 @@ def addendum_order_overview_page(user):
         overview_df['Sconto (%)']=[float(adjustment_map.get(
             f"{r['Accordo']}|{r['Prodotto']}",pct_value(r.get('Sconto')))) for r in all_rows]
         overview_df['🗑️'] = False
-        editable=overview_df[['Accordo','Prodotto','Quantità','Sconto (%)','Valore / prezzo','Totale','🗑️']].copy()
+        editable=overview_df[['Accordo','Prodotto','Quantità','Sconto','Sconto (%)','Valore / prezzo','Totale','🗑️']].copy()
         # Editor con controlli Streamlit nativi: evita la griglia canvas che resta scura.
         st.markdown("""<style>
         div[data-testid="stNumberInput"] input {background:#fff!important;color:#172b39!important;-webkit-text-fill-color:#172b39!important}
@@ -6182,6 +6182,7 @@ def addendum_order_overview_page(user):
         </style>""",unsafe_allow_html=True)
         st.markdown('<div style="background:#dff2fb;color:#173749;padding:10px 12px;border-radius:8px;font-weight:700">Accordo / Prodotto | Quantità | Sconto (%) | Prezzo netto | Totale | Elimina</div>',unsafe_allow_html=True)
         edited=editable.copy()
+        preview_rows=[dict(r) for r in all_rows]
         for i,row in editable.iterrows():
             with st.container():
                 c_name,c_qty,c_disc,c_price,c_total,c_del=st.columns([4.0,1.15,1.15,1.35,1.35,.65],gap='small')
@@ -6201,6 +6202,7 @@ def addendum_order_overview_page(user):
                 new_discount=float(edited.at[i,'Sconto (%)'])
                 new_net=max(base_price*(1-new_discount/100)-float(row.get('Omaggio / pz',0)),0)
                 new_qty=int(edited.at[i,'Quantità'])
+                preview_rows[i].update({'Quantità':new_qty,'Sconto':f'{new_discount:.2f}%', 'Valore / prezzo':euro(new_net),'Totale':euro(new_net*new_qty)})
                 with c_price: st.markdown(euro(new_net))
                 with c_total: st.markdown(euro(new_net*new_qty))
                 with c_del: edited.at[i,'🗑️']=st.checkbox('🗑️',value=False,key=f'ov_delete_{code}_{i}',label_visibility='visible')
@@ -6231,6 +6233,8 @@ def addendum_order_overview_page(user):
                     st.success(f'{completed} righe aggiornate.')
                     st.rerun()
         st.caption('Gli sconti modificati valgono per il riepilogo e il PDF, non cambiano le condizioni contrattuali degli Addendum.')
+        all_rows=preview_rows
+        st.caption('Anteprima di totali ed Excel aggiornata con le modifiche in corso. Per memorizzarle, premi Salva modifiche alle righe.')
     st.caption('Prezzi: sconto commerciale originario più eventuale beneficio in natura. Premi Q1 e annuali esclusi. Lo sconto indicato è quello commerciale prima degli omaggi.')
     # Totali per famiglia, utilizzando gli importi netti delle righe.
     def _family_group(row):
