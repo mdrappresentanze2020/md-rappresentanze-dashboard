@@ -6336,6 +6336,59 @@ def addendum_order_overview_page(user):
     except Exception as exc:
         st.warning(f'Raffronto target non disponibile: {exc}')
 
+    # Esportazione analitica: i valori numerici rimangono numeri Excel.
+    # I prezzi unitari sono mostrati con quattro decimali per evidenziare gli arrotondamenti.
+    from decimal import Decimal, ROUND_HALF_UP
+    def _excel_money(value):
+        cleaned=str(value).replace('€','').replace(' ','').replace('.','').replace(',','.')
+        return Decimal(cleaned)
+    export_items=[]
+    for r in all_rows:
+        try:
+            qty=int(r['Quantità'])
+            unit=_excel_money(r['Valore / prezzo'])
+            line=_excel_money(r['Totale'])
+            discount=str(r.get('Sconto','')).replace('%','').replace(',','.')
+            try: discount_num=float(discount)
+            except (TypeError,ValueError): discount_num=None
+            export_items.append({'Accordo':r['Accordo'],'Prodotto':r['Prodotto'],
+                'Quantità':qty,'Sconto (%)':discount_num,
+                'Prezzo netto visualizzato (€)':float(unit),
+                'Prezzo netto effettivo stimato (€)':float(line/qty) if qty else 0.0,
+                'Totale riga (€)':float(line),
+                'Differenza da prezzo visualizzato x quantità (€)':float(line-unit*qty)})
+        except (ValueError,KeyError,TypeError,ArithmeticError):
+            continue
+    if export_items:
+        import io as _excel_io
+        output=_excel_io.BytesIO()
+        with pd.ExcelWriter(output,engine='openpyxl') as writer:
+            pd.DataFrame(export_items).to_excel(writer,sheet_name='Dettaglio ordine',index=False)
+            breakdown=[]
+            for family in ('EDGE F','AQUA','EDGE','SPLIT'):
+                selected=[r for r in all_rows if _family_group(r)==family]
+                total=sum((_excel_money(r['Totale']) for r in selected),Decimal('0'))
+                qty=sum(int(r.get('Quantità',0) or 0) for r in selected)
+                breakdown.append({'Famiglia':family,'Quantità':qty,'Totale (€)':float(total)})
+            breakdown.append({'Famiglia':'TOTALE COMPLESSIVO',
+                              'Quantità':sum(x['Quantità'] for x in breakdown),
+                              'Totale (€)':sum(x['Totale (€)'] for x in breakdown)})
+            pd.DataFrame(breakdown).to_excel(writer,sheet_name='Totali famiglia',index=False)
+            for sheet in writer.book.worksheets:
+                sheet.freeze_panes='A2'
+                sheet.auto_filter.ref=sheet.dimensions
+                from openpyxl.styles import Font,PatternFill
+                for cell in sheet[1]:
+                    cell.fill=PatternFill('solid',fgColor='DFF2FA')
+                    cell.font=Font(bold=True,color='17466B')
+                for column in sheet.columns:
+                    letter=column[0].column_letter
+                    sheet.column_dimensions[letter].width=min(64,max(15,max(len(str(c.value or '')) for c in list(column)[:120])+2))
+        st.download_button('Esporta riepilogo Addendum in Excel',output.getvalue(),
+            file_name=f'Riepilogo_Addendum_{code}.xlsx',
+            mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            key=f'overview_export_excel_{code}',use_container_width=True)
+        st.caption('Excel con prezzi netti, quantità, sconti, totali per famiglia e differenze di arrotondamento. Esporta i dati salvati: premi Salva modifiche prima di scaricare.')
     pdf_rows=[{'Prodotto':f"{r['Accordo']} | {r['Prodotto']}",**{k:v for k,v in r.items() if k!='Prodotto'}} for r in all_rows]
     # Righe riepilogative nel PDF: quantità non numerica per evitare doppi conteggi.
     pdf_rows += [{'Prodotto':'TOTALE '+family,'Quantità':quantities_by_family[family],'Valore / prezzo':'','Sconto':'','Totale':euro(amount)}
@@ -7058,102 +7111,10 @@ def catalog_management_page(user):
             except Exception as exc:
                 st.error(f"Pubblicazione non riuscita: {exc}")
 
-
-# Listini PDF dedicati per cliente, separati dai cataloghi prodotti e dai prezzi ordini.
-def ensure_customer_price_documents():
-    def op(connection):
-        with connection.session as session:
-            session.execute(text("""CREATE TABLE IF NOT EXISTS customer_price_documents (
-                id BIGSERIAL PRIMARY KEY, customer_code TEXT NOT NULL,
-                category TEXT NOT NULL, filename TEXT NOT NULL,
-                content BYTEA NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
-            session.commit()
-    run_db_with_retry(op)
-
-
-def list_customer_price_documents(code, include_content=False):
-    ensure_customer_price_documents()
-    columns='id,customer_code,category,filename,updated_at' + (',content' if include_content else '')
-    def op(connection):
-        with connection.session as session:
-            return [dict(r) for r in session.execute(text(
-                f'SELECT {columns} FROM customer_price_documents WHERE customer_code=:code ORDER BY category,updated_at DESC,id DESC'),
-                {'code':code}).mappings().all()]
-    return run_db_with_retry(op)
-
-
-def admin_customer_price_documents_page(user):
-    if user.get('role')!='admin':
-        st.error('Funzione riservata all’amministratore.');return
-    st.title('Gestione listini clienti')
-    st.caption('Pubblica PDF per clienti selezionati. Ogni cliente vede esclusivamente i documenti a lui assegnati.')
-    options={f"{info['name']} · {code}":code for code,info in CLIENTS.items()}
-    chosen=st.multiselect('Clienti autorizzati',list(options),key='client_price_recipients')
-    category=st.selectbox('Categoria', ['HOME','SPLIT','VRF','FANCOIL','ALTRI'],key='client_price_category')
-    upload=st.file_uploader('Carica listino PDF',type=['pdf'],key='client_price_upload')
-    if st.button('Pubblica listino ai clienti selezionati',type='primary',disabled=not(chosen and upload)):
-        raw=upload.getvalue()
-        if not raw.startswith(b'%PDF-'):
-            st.error('Seleziona un PDF valido.')
-        elif len(raw)>25*1024*1024:
-            st.error('Il PDF supera 25 MB.')
-        else:
-            ensure_customer_price_documents()
-            def op(connection):
-                with connection.session as session:
-                    for label in chosen:
-                        session.execute(text("""INSERT INTO customer_price_documents
-                            (customer_code,category,filename,content,updated_at)
-                            VALUES(:code,:category,:filename,:content,CURRENT_TIMESTAMP)"""),
-                            {'code':options[label],'category':category,'filename':upload.name,'content':raw})
-                    session.commit()
-            run_db_with_retry(op)
-            st.success(f'Listino pubblicato a {len(chosen)} clienti.')
-            st.rerun()
-    st.subheader('Listini pubblicati')
-    selected=st.selectbox('Visualizza listini del cliente',list(options),key='client_price_inspect')
-    code=options[selected]
-    for item in list_customer_price_documents(code):
-        a,b=st.columns([5,1])
-        a.write(f"{item['category']} · {item['filename']} · {item['updated_at']}")
-        if b.button('Elimina',key=f"delete_client_price_{item['id']}"):
-            def op(connection):
-                with connection.session as session:
-                    session.execute(text('DELETE FROM customer_price_documents WHERE id=:id AND customer_code=:code'),
-                                    {'id':item['id'],'code':code})
-                    session.commit()
-            run_db_with_retry(op)
-            st.rerun()
-
-
-def customer_price_documents_section(user):
-    code=str(user.get('customer_code') or user.get('code') or '').strip().upper()
-    if user.get('role')=='admin':
-        return
-    if not code or code not in CLIENTS:
-        st.warning('Cliente non associato.');return
-    docs=list_customer_price_documents(code)
-    st.subheader('Listini riservati al tuo cliente')
-    if not docs:
-        st.info('Nessun listino personalizzato pubblicato per il tuo cliente.')
-        return
-    for item in docs:
-        with st.expander(f"{item['category']} · {item['filename']}"):
-            # Recupero vincolato al codice cliente autenticato.
-            ensure_customer_price_documents()
-            def op(connection):
-                with connection.session as session:
-                    return session.execute(text('SELECT content FROM customer_price_documents WHERE id=:id AND customer_code=:code'),
-                                           {'id':item['id'],'code':code}).scalar()
-            data=run_db_with_retry(op)
-            if data:
-                st.download_button('Scarica PDF',bytes(data),file_name=item['filename'],mime='application/pdf',key=f"client_price_dl_{item['id']}")
-
 def user_catalogs_page(user):
-    if user.get('role') not in {'availability_only','admin','customer_admin','customer_user','user'} and not (user.get('customer_code') or user.get('code')):
-        st.error('Accesso non autorizzato.'); st.stop()
+    if user.get("role") not in {"availability_only","admin"}:
+        st.error("Sezione disponibile agli amministratori e agli accessi USER."); st.stop()
     st.title("Listini Clivet")
-    customer_price_documents_section(user)
     st.caption("Per ridurre il traffico dati viene caricato un solo listino alla volta.")
     choice=st.radio("Scegli il listino",["HOME","SPLIT"],horizontal=True,key="catalog_choice")
     key,label=("home_pdf","Listino HOME") if choice=="HOME" else ("split_pdf","Listino SPLIT")
@@ -8384,7 +8345,7 @@ with st.sidebar:
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
             "Ordini e logistica":["Disponibilità","Crea offerta Admin","Archivio offerte","Richieste prenotazione","Richiesta di offerta","Ordini Clienti","Conferme Ordine","DDT"],
-            "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Gestione listini clienti","Database offerte","Aggiorna dati"],
+            "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Database offerte","Aggiorna dati"],
             "NEWS":["Gestione News"],
             "Appuntamenti":["Richiesta appuntamento"],
             "Accordi commerciali":["Accordi commerciali"],
@@ -8393,7 +8354,7 @@ with st.sidebar:
     else:
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
-            "Ordini e logistica":["Disponibilità","Crea offerta","Richieste prenotazione","Richiesta di offerta","Offerte cliente","Conferme Ordine","DDT","Invia Ordine","Listini"],
+            "Ordini e logistica":["Disponibilità","Crea offerta","Richieste prenotazione","Richiesta di offerta","Offerte cliente","Conferme Ordine","DDT","Invia Ordine"],
             "NEWS":["News e comunicazioni"],
             "Appuntamenti":["Richiesta appuntamento"],
             "Accordi commerciali":["Accordi commerciali"],
@@ -8451,7 +8412,6 @@ if page=="Chat clienti":
     st.stop()
 if page=="Codici Ordine": admin_orders_control_page();st.stop()
 if page=="Gestione listini ordini": price_lists_admin_page();st.stop()
-if page=="Gestione listini clienti": admin_customer_price_documents_page(user);st.stop()
 if page=="Test notifica Resend": test_resend_page();st.stop()
 if page=="Stato sincronizzazione Clivet": clivet_sync_admin_page();st.stop()
 if page=="Aggiorna dati": upload_page();st.stop()
