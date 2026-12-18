@@ -7570,7 +7570,7 @@ def ensure_imported_offer_lines():
                 (customer_code,line_key,product_code,description,model,quantity,unit_price,discount_pct,reference)
                 SELECT customer_code,'legacy:'||product_code,product_code,description,model,
                        quantity,unit_price,discount_pct,reference
-                FROM overview_imported_offer_lines
+                FROM overview_imported_offer_lines WHERE TRUE
                 ON CONFLICT(customer_code,line_key) DO NOTHING""")) if _legacy_import_table_exists(session) else None
             session.commit()
     run_db_with_retry(op)
