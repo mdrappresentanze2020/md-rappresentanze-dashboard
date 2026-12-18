@@ -5963,12 +5963,12 @@ def save_order_overview_adjustment(code,row_key,discount):
 def update_overview_quantity(code,agreement,product,qty,catalog):
     """Scrive sulle stesse tabelle delle quantità degli Addendum."""
     if agreement=='Offerte Excel importate':
-        product_code=product.rsplit(' · ',1)[-1]
+        line_key=product.rsplit(' · ',1)[-1]
         ensure_imported_offer_lines()
         def op(connection):
             with connection.session as session:
-                session.execute(text('UPDATE overview_imported_offer_lines SET quantity=:qty WHERE customer_code=:code AND product_code=:product'),
-                    {'qty':qty,'code':code,'product':product_code})
+                session.execute(text('UPDATE overview_imported_offer_lines_v2 SET quantity=:qty WHERE customer_code=:code AND line_key=:product'),
+                    {'qty':qty,'code':code,'product':line_key})
                 session.commit()
         run_db_with_retry(op)
     elif agreement=='HOME / SPLIT aggiuntivi':
@@ -6128,7 +6128,7 @@ def addendum_order_overview_page(user):
         disc=float(imported['discount_pct'] or 0)
         net=price*(1-disc/100)
         all_rows.append({'Accordo':'Offerte Excel importate',
-            'Prodotto':f"{imported['description'] or imported['model']} · {imported['product_code']}",
+            'Prodotto':f"{imported['description'] or imported['model']} · {imported['product_code']} · {imported['line_key']}",
             'Quantità':qty,'Sconto':f'{disc:.2f}%',
             'Valore / prezzo':euro(net),'Totale':euro(net*qty)})
     for product_code,qty in extra.items():
@@ -7555,41 +7555,69 @@ def export_saved_offer_excel(reference, payload):
 
 
 def ensure_imported_offer_lines():
+    """Tabella v2: conserva righe distinte anche per lo stesso codice."""
     def op(connection):
         with connection.session as session:
-            session.execute(text("""CREATE TABLE IF NOT EXISTS overview_imported_offer_lines (
-                customer_code TEXT NOT NULL, product_code TEXT NOT NULL,
-                description TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
-                quantity INTEGER NOT NULL DEFAULT 0, unit_price NUMERIC NOT NULL DEFAULT 0,
-                discount_pct NUMERIC NOT NULL DEFAULT 0, reference TEXT NOT NULL DEFAULT '',
-                PRIMARY KEY(customer_code,product_code))"""))
+            session.execute(text("""CREATE TABLE IF NOT EXISTS overview_imported_offer_lines_v2 (
+                customer_code TEXT NOT NULL, line_key TEXT NOT NULL,
+                product_code TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+                model TEXT NOT NULL DEFAULT '', quantity INTEGER NOT NULL DEFAULT 0,
+                unit_price NUMERIC NOT NULL DEFAULT 0, discount_pct NUMERIC NOT NULL DEFAULT 0,
+                reference TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY(customer_code,line_key))"""))
+            # Copia le vecchie righe senza eliminarle: migrazione non distruttiva.
+            session.execute(text("""INSERT INTO overview_imported_offer_lines_v2
+                (customer_code,line_key,product_code,description,model,quantity,unit_price,discount_pct,reference)
+                SELECT customer_code,'legacy:'||product_code,product_code,description,model,
+                       quantity,unit_price,discount_pct,reference
+                FROM overview_imported_offer_lines
+                ON CONFLICT(customer_code,line_key) DO NOTHING""")) if _legacy_import_table_exists(session) else None
             session.commit()
     run_db_with_retry(op)
+
+
+def _legacy_import_table_exists(session):
+    return bool(session.execute(text("SELECT to_regclass('overview_imported_offer_lines')")).scalar())
 
 
 def load_imported_offer_lines(code):
     ensure_imported_offer_lines()
     def op(connection):
         with connection.session as session:
-            return [dict(r) for r in session.execute(text('SELECT * FROM overview_imported_offer_lines WHERE customer_code=:code ORDER BY product_code'),{'code':code}).mappings().all()]
+            return [dict(r) for r in session.execute(text(
+                'SELECT * FROM overview_imported_offer_lines_v2 WHERE customer_code=:code ORDER BY product_code,line_key'),
+                {'code':code}).mappings().all()]
     return run_db_with_retry(op)
 
 
 def save_imported_offer_lines(code,items):
     ensure_imported_offer_lines()
+    import hashlib
     def op(connection):
         with connection.session as session:
+            occurrences={}
             for item in items:
-                session.execute(text("""INSERT INTO overview_imported_offer_lines
-                    (customer_code,product_code,description,model,quantity,unit_price,discount_pct,reference)
-                    VALUES(:code,:product,:description,:model,:qty,:price,:discount,:reference)
-                    ON CONFLICT(customer_code,product_code) DO UPDATE SET
+                product=str(item['Codice']).strip()
+                reference=str(item['Riferimento offerta'] or '').strip()
+                price=float(item['Prezzo unitario'])
+                discount=float(item['Sconto %'])
+                signature=(reference,product,price,discount)
+                occurrences[signature]=occurrences.get(signature,0)+1
+                raw='|'.join(map(str,signature+(occurrences[signature],)))
+                line_key='import:'+hashlib.sha256(raw.encode('utf-8')).hexdigest()[:24]
+                # Se il codice era già salvato nel vecchio archivio, evita doppio conteggio.
+                session.execute(text("UPDATE overview_imported_offer_lines_v2 SET quantity=0 WHERE customer_code=:code AND line_key=:legacy"),
+                                {'code':code,'legacy':'legacy:'+product})
+                session.execute(text("""INSERT INTO overview_imported_offer_lines_v2
+                    (customer_code,line_key,product_code,description,model,quantity,unit_price,discount_pct,reference)
+                    VALUES(:code,:key,:product,:description,:model,:qty,:price,:discount,:reference)
+                    ON CONFLICT(customer_code,line_key) DO UPDATE SET
                     description=EXCLUDED.description,model=EXCLUDED.model,
                     quantity=EXCLUDED.quantity,unit_price=EXCLUDED.unit_price,
                     discount_pct=EXCLUDED.discount_pct,reference=EXCLUDED.reference"""),
-                    {'code':code,'product':item['Codice'],'description':item['Descrizione'],
-                     'model':item['Modello'],'qty':item['Quantità'],'price':item['Prezzo unitario'],
-                     'discount':item['Sconto %'],'reference':item['Riferimento offerta']})
+                    {'code':code,'key':line_key,'product':product,'description':item['Descrizione'],
+                     'model':item['Modello'],'qty':item['Quantità'],'price':price,
+                     'discount':discount,'reference':reference})
             session.commit()
     run_db_with_retry(op)
 
