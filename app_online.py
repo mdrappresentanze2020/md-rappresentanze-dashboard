@@ -7058,10 +7058,102 @@ def catalog_management_page(user):
             except Exception as exc:
                 st.error(f"Pubblicazione non riuscita: {exc}")
 
+
+# Listini PDF dedicati per cliente, separati dai cataloghi prodotti e dai prezzi ordini.
+def ensure_customer_price_documents():
+    def op(connection):
+        with connection.session as session:
+            session.execute(text("""CREATE TABLE IF NOT EXISTS customer_price_documents (
+                id BIGSERIAL PRIMARY KEY, customer_code TEXT NOT NULL,
+                category TEXT NOT NULL, filename TEXT NOT NULL,
+                content BYTEA NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"""))
+            session.commit()
+    run_db_with_retry(op)
+
+
+def list_customer_price_documents(code, include_content=False):
+    ensure_customer_price_documents()
+    columns='id,customer_code,category,filename,updated_at' + (',content' if include_content else '')
+    def op(connection):
+        with connection.session as session:
+            return [dict(r) for r in session.execute(text(
+                f'SELECT {columns} FROM customer_price_documents WHERE customer_code=:code ORDER BY category,updated_at DESC,id DESC'),
+                {'code':code}).mappings().all()]
+    return run_db_with_retry(op)
+
+
+def admin_customer_price_documents_page(user):
+    if user.get('role')!='admin':
+        st.error('Funzione riservata all’amministratore.');return
+    st.title('Gestione listini clienti')
+    st.caption('Pubblica PDF per clienti selezionati. Ogni cliente vede esclusivamente i documenti a lui assegnati.')
+    options={f"{info['name']} · {code}":code for code,info in CLIENTS.items()}
+    chosen=st.multiselect('Clienti autorizzati',list(options),key='client_price_recipients')
+    category=st.selectbox('Categoria', ['HOME','SPLIT','VRF','FANCOIL','ALTRI'],key='client_price_category')
+    upload=st.file_uploader('Carica listino PDF',type=['pdf'],key='client_price_upload')
+    if st.button('Pubblica listino ai clienti selezionati',type='primary',disabled=not(chosen and upload)):
+        raw=upload.getvalue()
+        if not raw.startswith(b'%PDF-'):
+            st.error('Seleziona un PDF valido.')
+        elif len(raw)>25*1024*1024:
+            st.error('Il PDF supera 25 MB.')
+        else:
+            ensure_customer_price_documents()
+            def op(connection):
+                with connection.session as session:
+                    for label in chosen:
+                        session.execute(text("""INSERT INTO customer_price_documents
+                            (customer_code,category,filename,content,updated_at)
+                            VALUES(:code,:category,:filename,:content,CURRENT_TIMESTAMP)"""),
+                            {'code':options[label],'category':category,'filename':upload.name,'content':raw})
+                    session.commit()
+            run_db_with_retry(op)
+            st.success(f'Listino pubblicato a {len(chosen)} clienti.')
+            st.rerun()
+    st.subheader('Listini pubblicati')
+    selected=st.selectbox('Visualizza listini del cliente',list(options),key='client_price_inspect')
+    code=options[selected]
+    for item in list_customer_price_documents(code):
+        a,b=st.columns([5,1])
+        a.write(f"{item['category']} · {item['filename']} · {item['updated_at']}")
+        if b.button('Elimina',key=f"delete_client_price_{item['id']}"):
+            def op(connection):
+                with connection.session as session:
+                    session.execute(text('DELETE FROM customer_price_documents WHERE id=:id AND customer_code=:code'),
+                                    {'id':item['id'],'code':code})
+                    session.commit()
+            run_db_with_retry(op)
+            st.rerun()
+
+
+def customer_price_documents_section(user):
+    code=str(user.get('customer_code') or user.get('code') or '').strip().upper()
+    if user.get('role')=='admin':
+        return
+    if not code or code not in CLIENTS:
+        st.warning('Cliente non associato.');return
+    docs=list_customer_price_documents(code)
+    st.subheader('Listini riservati al tuo cliente')
+    if not docs:
+        st.info('Nessun listino personalizzato pubblicato per il tuo cliente.')
+        return
+    for item in docs:
+        with st.expander(f"{item['category']} · {item['filename']}"):
+            # Recupero vincolato al codice cliente autenticato.
+            ensure_customer_price_documents()
+            def op(connection):
+                with connection.session as session:
+                    return session.execute(text('SELECT content FROM customer_price_documents WHERE id=:id AND customer_code=:code'),
+                                           {'id':item['id'],'code':code}).scalar()
+            data=run_db_with_retry(op)
+            if data:
+                st.download_button('Scarica PDF',bytes(data),file_name=item['filename'],mime='application/pdf',key=f"client_price_dl_{item['id']}")
+
 def user_catalogs_page(user):
-    if user.get("role") not in {"availability_only","admin"}:
-        st.error("Sezione disponibile agli amministratori e agli accessi USER."); st.stop()
+    if user.get('role') not in {'availability_only','admin','customer_admin','customer_user','user'} and not (user.get('customer_code') or user.get('code')):
+        st.error('Accesso non autorizzato.'); st.stop()
     st.title("Listini Clivet")
+    customer_price_documents_section(user)
     st.caption("Per ridurre il traffico dati viene caricato un solo listino alla volta.")
     choice=st.radio("Scegli il listino",["HOME","SPLIT"],horizontal=True,key="catalog_choice")
     key,label=("home_pdf","Listino HOME") if choice=="HOME" else ("split_pdf","Listino SPLIT")
@@ -8292,7 +8384,7 @@ with st.sidebar:
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
             "Ordini e logistica":["Disponibilità","Crea offerta Admin","Archivio offerte","Richieste prenotazione","Richiesta di offerta","Ordini Clienti","Conferme Ordine","DDT"],
-            "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Database offerte","Aggiorna dati"],
+            "Gestione":["Gestione clienti","Target annuali","Gestione listini ordini","Gestione listini clienti","Database offerte","Aggiorna dati"],
             "NEWS":["Gestione News"],
             "Appuntamenti":["Richiesta appuntamento"],
             "Accordi commerciali":["Accordi commerciali"],
@@ -8301,7 +8393,7 @@ with st.sidebar:
     else:
         menu_groups={
             "Principale":["Dashboard","Fatturato Prodotti (quantità)","Riepilogo vantaggi"],
-            "Ordini e logistica":["Disponibilità","Crea offerta","Richieste prenotazione","Richiesta di offerta","Offerte cliente","Conferme Ordine","DDT","Invia Ordine"],
+            "Ordini e logistica":["Disponibilità","Crea offerta","Richieste prenotazione","Richiesta di offerta","Offerte cliente","Conferme Ordine","DDT","Invia Ordine","Listini"],
             "NEWS":["News e comunicazioni"],
             "Appuntamenti":["Richiesta appuntamento"],
             "Accordi commerciali":["Accordi commerciali"],
@@ -8359,6 +8451,7 @@ if page=="Chat clienti":
     st.stop()
 if page=="Codici Ordine": admin_orders_control_page();st.stop()
 if page=="Gestione listini ordini": price_lists_admin_page();st.stop()
+if page=="Gestione listini clienti": admin_customer_price_documents_page(user);st.stop()
 if page=="Test notifica Resend": test_resend_page();st.stop()
 if page=="Stato sincronizzazione Clivet": clivet_sync_admin_page();st.stop()
 if page=="Aggiorna dati": upload_page();st.stop()
