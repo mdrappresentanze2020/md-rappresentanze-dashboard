@@ -7554,8 +7554,16 @@ def export_saved_offer_excel(reference, payload):
     buffer=io.BytesIO();wb.save(buffer);return buffer.getvalue()
 
 
+# Cache nel processo: evita persino la verifica SQL a ogni rerun Streamlit.
+_IMPORTED_OFFER_SCHEMA_READY = False
+
+
 def ensure_imported_offer_lines():
-    """Tabella v2: conserva righe distinte anche per lo stesso codice."""
+    """Crea lo schema e migra il vecchio archivio una sola volta per database."""
+    global _IMPORTED_OFFER_SCHEMA_READY
+    if _IMPORTED_OFFER_SCHEMA_READY:
+        return
+
     def op(connection):
         with connection.session as session:
             session.execute(text("""CREATE TABLE IF NOT EXISTS overview_imported_offer_lines_v2 (
@@ -7565,18 +7573,34 @@ def ensure_imported_offer_lines():
                 unit_price NUMERIC NOT NULL DEFAULT 0, discount_pct NUMERIC NOT NULL DEFAULT 0,
                 reference TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY(customer_code,line_key))"""))
-            # Migrazione tramite righe parametrizzate, senza INSERT ... SELECT ambiguo.
-            if _legacy_import_table_exists(session):
-                old_rows=session.execute(text("SELECT customer_code,product_code,description,model,quantity,unit_price,discount_pct,reference FROM overview_imported_offer_lines")).mappings().all()
-                for old in old_rows:
-                    params=dict(old)
-                    params['key']='legacy:'+str(old['product_code'])
-                    session.execute(text("""INSERT INTO overview_imported_offer_lines_v2
-                        (customer_code,line_key,product_code,description,model,quantity,unit_price,discount_pct,reference)
-                        VALUES(:customer_code,:key,:product_code,:description,:model,:quantity,:unit_price,:discount_pct,:reference)
-                        ON CONFLICT(customer_code,line_key) DO NOTHING"""),params)
+            session.execute(text("""CREATE TABLE IF NOT EXISTS overview_import_migrations (
+                migration_key TEXT PRIMARY KEY,
+                completed BOOLEAN NOT NULL DEFAULT FALSE)"""))
+            # Riga di controllo persistente; il lock evita doppie migrazioni concorrenti.
+            session.execute(text("""INSERT INTO overview_import_migrations (migration_key,completed)
+                VALUES ('legacy_to_v2',FALSE)
+                ON CONFLICT(migration_key) DO NOTHING"""))
+            completed=session.execute(text("""SELECT completed FROM overview_import_migrations
+                WHERE migration_key='legacy_to_v2' FOR UPDATE""")).scalar()
+            if not completed:
+                if _legacy_import_table_exists(session):
+                    old_rows=session.execute(text("""SELECT customer_code,product_code,description,
+                        model,quantity,unit_price,discount_pct,reference
+                        FROM overview_imported_offer_lines""")).mappings().all()
+                    for old in old_rows:
+                        params=dict(old)
+                        params['key']='legacy:'+str(old['product_code'])
+                        session.execute(text("""INSERT INTO overview_imported_offer_lines_v2
+                            (customer_code,line_key,product_code,description,model,quantity,unit_price,discount_pct,reference)
+                            VALUES (:customer_code,:key,:product_code,:description,:model,:quantity,:unit_price,:discount_pct,:reference)
+                            ON CONFLICT(customer_code,line_key) DO NOTHING"""),params)
+                session.execute(text("""UPDATE overview_import_migrations SET completed=TRUE
+                    WHERE migration_key='legacy_to_v2'"""))
             session.commit()
+
     run_db_with_retry(op)
+    # Segna pronto solo dopo commit riuscito: un errore consente un nuovo tentativo.
+    _IMPORTED_OFFER_SCHEMA_READY = True
 
 
 def _legacy_import_table_exists(session):
