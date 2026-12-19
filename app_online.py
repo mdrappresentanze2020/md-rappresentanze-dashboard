@@ -7565,13 +7565,16 @@ def ensure_imported_offer_lines():
                 unit_price NUMERIC NOT NULL DEFAULT 0, discount_pct NUMERIC NOT NULL DEFAULT 0,
                 reference TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY(customer_code,line_key))"""))
-            # Copia le vecchie righe senza eliminarle: migrazione non distruttiva.
-            session.execute(text("""INSERT INTO overview_imported_offer_lines_v2
-                (customer_code,line_key,product_code,description,model,quantity,unit_price,discount_pct,reference)
-                SELECT customer_code,'legacy:'||product_code,product_code,description,model,
-                       quantity,unit_price,discount_pct,reference
-                FROM overview_imported_offer_lines WHERE TRUE
-                ON CONFLICT(customer_code,line_key) DO NOTHING""")) if _legacy_import_table_exists(session) else None
+            # Migrazione tramite righe parametrizzate, senza INSERT ... SELECT ambiguo.
+            if _legacy_import_table_exists(session):
+                old_rows=session.execute(text("SELECT customer_code,product_code,description,model,quantity,unit_price,discount_pct,reference FROM overview_imported_offer_lines")).mappings().all()
+                for old in old_rows:
+                    params=dict(old)
+                    params['key']='legacy:'+str(old['product_code'])
+                    session.execute(text("""INSERT INTO overview_imported_offer_lines_v2
+                        (customer_code,line_key,product_code,description,model,quantity,unit_price,discount_pct,reference)
+                        VALUES(:customer_code,:key,:product_code,:description,:model,:quantity,:unit_price,:discount_pct,:reference)
+                        ON CONFLICT(customer_code,line_key) DO NOTHING"""),params)
             session.commit()
     run_db_with_retry(op)
 
