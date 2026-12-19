@@ -6126,10 +6126,12 @@ def addendum_order_overview_page(user):
             continue
         price=float(imported['unit_price'] or 0)
         disc=float(imported['discount_pct'] or 0)
-        net=price*(1-disc/100)
+        # Il prezzo importato e' gia' netto: lo sconto e' informativo e NON va applicato due volte.
+        net=price
         all_rows.append({'Accordo':'Offerte Excel importate',
             'Prodotto':f"{imported['description'] or imported['model']} · {imported['product_code']} · {imported['line_key']}",
             'Quantità':qty,'Sconto':f'{disc:.2f}%',
+            'Base netto':net/(1-disc/100) if disc < 100 else net,
             'Valore / prezzo':euro(net),'Totale':euro(net*qty)})
     for product_code,qty in extra.items():
         if qty<=0:continue
