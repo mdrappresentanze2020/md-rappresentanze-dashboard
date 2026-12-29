@@ -775,8 +775,12 @@ def parse_product_turnover_excel(file_obj):
     original=list(df.columns)
     normalized={c:_norm_header(c) for c in original}
     def find_col(aliases,required=False):
-        for c,n in normalized.items():
-            if n in aliases or any(a in n for a in aliases): return c
+        for alias in aliases:
+            for c,n in normalized.items():
+                if n == alias: return c
+        for alias in aliases:
+            for c,n in normalized.items():
+                if alias in n: return c
         if required: raise ValueError("Colonna mancante: "+aliases[0])
         return None
     columns={k:find_col(v, k in ("catalogo","famiglia","fatturato","quantita")) for k,v in required_groups.items()}
@@ -795,15 +799,18 @@ def parse_product_turnover_excel(file_obj):
     out=out[mask].copy()
     for c in dims:
         out=out[~out[c].str.casefold().isin(total_words)]
-    # Il file è gerarchico: le righe con Articolo="Total" sono aggregati di catalogo,
-    # famiglia, serie o grandezza. Si considerano esclusivamente le righe articolo reali.
+    # Report Clivet in due formati: con dettaglio Articolo oppure per Grandezza.
+    # Se la colonna Articolo non esiste, la Grandezza e' il livello foglia.
     raw_articolo=(df[columns["articolo"]].fillna("").astype(str).str.strip() if columns.get("articolo") is not None else pd.Series("",index=df.index))
-    article_mask=raw_articolo.ne("") & ~raw_articolo.str.casefold().isin(total_words)
-    # Ambito richiesto: soltanto prodotti dei cataloghi Home, Fancoil e Split.
+    raw_grandezza=(df[columns["grandezza"]].fillna("").astype(str).str.strip() if columns.get("grandezza") is not None else pd.Series("",index=df.index))
+    if columns.get("articolo") is not None:
+        leaf_mask=raw_articolo.ne("") & ~raw_articolo.str.casefold().isin(total_words)
+    else:
+        leaf_mask=raw_grandezza.ne("") & ~raw_grandezza.str.casefold().isin(total_words)
     catalog_mask=out["Catalogo"].str.casefold().isin({"home","fancoil","split"})
-    out=out.loc[article_mask.reindex(out.index,fill_value=False) & catalog_mask].copy()
+    out=out.loc[leaf_mask.reindex(out.index,fill_value=False) & catalog_mask].copy()
     if out.empty:
-        raise ValueError("Nessuna riga articolo trovata nei cataloghi Home, Fancoil e Split.")
+        raise ValueError("Nessuna riga prodotto di dettaglio trovata nei cataloghi Home, Fancoil e Split.")
     out=out.reset_index(drop=True)
     if out.empty: raise ValueError("Il file non contiene righe prodotto valorizzate.")
     # Individuazione codice cliente in tutte le celle del file.
