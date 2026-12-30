@@ -1345,12 +1345,12 @@ def dashboard(data, code, name):
         # Trimestri per famiglia, coerenti con le colonne Q1-Q4 dell'Excel importato.
         st.markdown("""<style>
         .family-grid-row .family-grid-cell{min-width:0}
-        .family-grid-row .quarter-cell{display:block!important}
-        .quarter-total{font-weight:700;color:#17212b;margin-bottom:5px}
-        .quarter-lines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 8px;font-size:12px;line-height:1.4;color:#334155}
-        .quarter-lines span{white-space:nowrap}
+        .family-grid-row .quarter-cell{display:block!important;padding-top:12px;padding-bottom:12px}
+        .quarter-total{font-weight:700;color:#17212b;margin-bottom:7px;font-size:15px}
+        .quarter-lines{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;font-size:12px;line-height:1.45;color:#334155}
+        .quarter-lines span{display:block;white-space:nowrap;overflow:visible}
         .quarter-lines b{color:#087dac;margin-right:3px}
-        @media(max-width:720px){.quarter-lines{grid-template-columns:repeat(2,minmax(0,1fr));font-size:12px}}
+        @media(max-width:720px){.quarter-lines{grid-template-columns:minmax(0,1fr);font-size:12px}}
         </style>""",unsafe_allow_html=True)
         def _quarter_cell(family_data, kind, total_value):
             parts=[]
