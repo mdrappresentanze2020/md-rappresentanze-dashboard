@@ -1342,6 +1342,24 @@ def dashboard(data, code, name):
         if family_source.empty:
             family_source = families[families["Catalogo"] == selected_catalog].copy()
         st.markdown('<div class="family-grid-header"><div>Famiglia Prodotto</div><div>Spedito</div><div>Da Spedire</div><div>Totale</div><div>Conferma ordine da spedire</div></div>',unsafe_allow_html=True)
+        # Trimestri per famiglia, coerenti con le colonne Q1-Q4 dell'Excel importato.
+        st.markdown("""<style>
+        .family-grid-row .family-grid-cell{min-width:0}
+        .family-grid-row .quarter-cell{display:block!important}
+        .quarter-total{font-weight:700;color:#17212b;margin-bottom:5px}
+        .quarter-lines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 8px;font-size:12px;line-height:1.4;color:#334155}
+        .quarter-lines span{white-space:nowrap}
+        .quarter-lines b{color:#087dac;margin-right:3px}
+        @media(max-width:720px){.quarter-lines{grid-template-columns:repeat(2,minmax(0,1fr));font-size:12px}}
+        </style>""",unsafe_allow_html=True)
+        def _quarter_cell(family_data, kind, total_value):
+            parts=[]
+            for q in range(1,5):
+                col=f"{kind} Q{q}"
+                val=float(pd.to_numeric(family_data[col],errors="coerce").fillna(0).sum()) if col in family_data.columns else 0.0
+                if abs(val)<0.005: val=0.0
+                parts.append(f"<span><b>Q{q}</b> {euro(val)}</span>")
+            return f'<div class="quarter-total">{euro(total_value)}</div><div class="quarter-lines">{"".join(parts)}</div>'
         family_rows_list=list(family_summary.iterrows())
         for pos,(row_idx,row) in enumerate(family_rows_list):
             family_name=str(row["Famiglia Prodotto"])
@@ -1352,9 +1370,11 @@ def dashboard(data, code, name):
                 [v for v in pending_by_order["Numero Ordine"].dropna().astype(str).unique().tolist() if v and v!="Total"],
                 key=lambda x:(int(re.sub(r"\D","",x) or 0),x),reverse=True
             )
+            shipped_quarters=_quarter_cell(fam_rows,"Spedito",row["Spedito Totale"])
+            pending_quarters=_quarter_cell(fam_rows,"Da Spedire",row["Da Spedire Totale"])
             last_class=" last" if pos==len(family_rows_list)-1 else ""
             st.markdown(
-                f'<div class="family-grid-row{last_class}"><div class="family-grid-cell"><strong>{family_name}</strong></div><div class="family-grid-cell">{euro(row["Spedito Totale"])}</div><div class="family-grid-cell">{euro(row["Da Spedire Totale"])}</div><div class="family-grid-cell">{euro(row["Totale Complessivo"])}</div><div class="family-grid-cell">{"Seleziona CO" if family_orders else "Nessuna CO da spedire"}</div></div>',
+                f'<div class="family-grid-row{last_class}"><div class="family-grid-cell"><strong>{family_name}</strong></div><div class="family-grid-cell quarter-cell">{shipped_quarters}</div><div class="family-grid-cell quarter-cell">{pending_quarters}</div><div class="family-grid-cell">{euro(row["Totale Complessivo"])}</div><div class="family-grid-cell">{"Seleziona CO" if family_orders else "Nessuna CO da spedire"}</div></div>',
                 unsafe_allow_html=True
             )
             safe_family=re.sub(r'[^A-Za-z0-9]+','_',family_name)
